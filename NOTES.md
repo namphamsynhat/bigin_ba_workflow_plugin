@@ -7,8 +7,8 @@ version 1 stays on `main`, on the `v1` branch and in the `v1.14.0` release.
 
 | Version 1 | Version 2 |
 |-----------|-----------|
-| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 11 skills, 2 agents, 1 rulebook (`reference/rules.md`) |
-| A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,100-line script (`bin/bigin`): ids, file copies, checks, status, approval |
+| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 12 skills, 3 agents, 1 rulebook (`reference/rules.md`) |
+| A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,300-line script (`bin/bigin`): ids, file copies, checks, status, approval |
 | Rulebook copied into every project (`_bigin/`), with an upgrade skill | Rules stay in the plugin. A plugin update needs no project upgrade |
 | Signals kept twice (note table and feature Signal Log) | Signals kept once, on the intake note |
 | Hub tables kept in sync by the engine | One generated `INDEX.md` |
@@ -21,7 +21,7 @@ living read-only note, and approval only by a person.
 
 ## Checked
 
-- `python3 -m unittest discover tests` — 27 tests pass (ids, file copy, checks, questions, approval,
+- `python3 -m unittest discover tests` — 35 tests pass (ids, file copy, checks, questions, approval,
   status, stale, hook).
 - `claude plugin validate .` — passes.
 - Plugin facts (`bin/` on PATH, `${CLAUDE_PLUGIN_ROOT}` in skill text, hook output, frontmatter fields)
@@ -89,6 +89,13 @@ Seen in the test, not changed:
   transcript. Now the profile starts with `## In short`, each line is a conclusion with a short source,
   each principle says what it means for our work, and working notes go in the chat report. The
   profile in the test vault was rewritten by hand to the new shape; `client-view build` was not re-run.
+- **Client view: fresh reader, rehearsal, hand-offs (added 2026-12-01).** Three changes, none run on a
+  real vault yet. The review is now written by the `client-reviewer` agent, which gets only the
+  profile and the target, so the session that drafted the work no longer reviews it. A new
+  `rehearse` mode plays the client person turn by turn before a meeting and writes rehearsal notes;
+  each turn names its principle, and what the profile cannot support is marked "ask the person". The
+  profile now records what the person does not decide and who does. The idea of talking to a persona
+  came from the Talk to Anyone plugin; its web research and its "stay in character" rule were left out.
 - **Many features.** Extract proposed 18 features for this project (version 1 had 13). The skill asks
   the person before it creates a feature; in the test I told it not to ask.
 - **Cost.** Extracting two long sources (a 400-line spec and a 47-minute call) is the expensive step.
@@ -104,6 +111,8 @@ Seen in the test, not changed:
 4. **Windows.** `bin/bigin` is a Python script with a `#!` line. It works on macOS, Linux and Git
    Bash. Plain `cmd.exe` may need a `bigin.cmd` wrapper.
 5. **`/bigin-ba:approve` as a conversation.** The test approved with `bigin approve` directly.
+6. **Client view rehearsal and the `client-reviewer` agent.** Written, not run. Check that a rehearsal
+   stays sourced over a long conversation, and that the agent's review is as good as the old one.
 
 ## Decisions I need from you
 
@@ -136,6 +145,6 @@ Tell me if any of these is needed; each can come back as one small skill.
 
 - `bigin` trusts the files. It cannot see a content edit to an approved file if `version` was not
   raised. The rules tell the AI to raise it; git diff is the real record.
-- Two people creating files at the same moment can get the same id. `bigin check` reports it.
+- `bigin new` and `bigin signal` take a short lock, so several agents can work in one vault at once.
 - A file fresh from `bigin new` has no open question, so `bigin status` lists it as ready to approve
   until it is filled in.

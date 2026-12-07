@@ -138,8 +138,8 @@ class VaultCase(unittest.TestCase):
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("in slot-booking", blocked.stderr)
         status = self.run_ok("status")
-        self.assertNotIn("UC-001 Book a slot", status.split("approve")[1])
-        self.assertIn("UC-002 Cancel a booking", status.split("approve")[1])
+        self.assertNotIn("UC-001", status.split("approve")[1])
+        self.assertIn("slot-booking: 1 — UC-002", status.split("approve")[1])
         self.assertIn("holds: UC-001", self.run_ok("questions", "--feature", "UC-001"))
         # one answer on the feature page frees the use case
         self.edit(feature, "(ref: UC-001)\n  A:\n", "(ref: UC-001)\n  A: UTC (Anna) (applied)\n")
@@ -156,7 +156,7 @@ class VaultCase(unittest.TestCase):
         status = json.loads(self.run_ok("status", "--json"))
         self.assertEqual(status["answer"], [])
         self.assertEqual(status["confirm"], ["client: 1 in UC-001"])
-        self.assertEqual(status["approve"], ["UC-001 Book a slot"])
+        self.assertEqual(status["approve"], ["slot-booking: 1 — UC-001"])
         self.assertIn("[client, confirm] We plan", self.run_ok("questions", "--kind", "confirm"))
         self.assertNotIn("We plan", self.run_ok("questions", "--kind", "ask"))
         # a person may approve the use case; the design may go on
@@ -256,6 +256,35 @@ class VaultCase(unittest.TestCase):
         out = self.run_cmd("check").stdout
         self.assertIn("same question is already answered in UC-001", out)
 
+    def test_a_copy_that_points_at_the_question_clears_the_warning(self):
+        feature = self.new("feature", "Slot Booking")
+        first = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        second = self.new("uc", "Cancel a booking", "--feature", "slot-booking")
+        q = "- [ ] Q: Can two students share one booked slot in the same room? (owner: client)\n  A:\n"
+        for path in (feature, first, second):
+            self.edit(path, "## Open questions\n", "## Open questions\n\n" + q)
+        out = self.run_cmd("check").stdout
+        # every copy is sent to the same file, so two writers cannot point their copies at each other
+        self.assertEqual(out.count("keep it in slot-booking, and close this one with 'A: see slot-booking"), 2)
+        self.assertNotIn("features/slot-booking.md: same question", out)
+        closed = q.replace("[ ]", "[x]").replace("A:\n", "A: see slot-booking (applied)\n")
+        self.edit(first, q, closed)
+        self.edit(second, q, closed)
+        out = self.run_cmd("check").stdout
+        self.assertNotIn("same question", out)
+        self.assertNotIn("does not hold this question", out)
+        self.assertIn("Can two students share", self.run_ok("questions"))
+
+    def test_copies_that_point_at_each_other_are_reported(self):
+        self.new("feature", "Slot Booking")
+        first = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        second = self.new("uc", "Cancel a booking", "--feature", "slot-booking")
+        q = "- [x] Q: Can two students share one booked slot in the same room? (owner: client)\n  A: see {} (applied)\n"
+        self.edit(first, "## Open questions\n", "## Open questions\n\n" + q.format("UC-002"))
+        self.edit(second, "## Open questions\n", "## Open questions\n\n" + q.format("UC-001"))
+        out = self.run_cmd("check").stdout
+        self.assertEqual(out.count("does not hold this question"), 2)
+
     def test_source_file_is_copied_not_retyped(self):
         src = self.vault / "call.txt"
         src.write_text("Anna: see UC-999\n## Signals\n- [ ] Q: not ours\n")
@@ -276,7 +305,7 @@ class VaultCase(unittest.TestCase):
         self.add_signal(note, '| 1 | requirement | Book a slot | SRC-1: "need to book ... fast" | slot-booking | new | |')
         self.assertNotIn("quote", self.run_ok("check"))
         self.add_signal(note, '| 2 | requirement | Pay online | SRC-1: "we want online payment" | slot-booking | new | |')
-        self.assertIn("signal #2: its quote is not in the source", self.run_ok("check"))
+        self.assertIn("1 signal(s) whose quote is not in the source, word for word: #2", self.run_ok("check"))
 
     def test_assumptions_are_listed_and_too_many_questions_warn(self):
         self.new("feature", "Slot Booking")
@@ -318,7 +347,7 @@ class VaultCase(unittest.TestCase):
         self.edit(note, "| new | |", "| drafted | UC-001 S1 |")
         status = json.loads(self.run_ok("status", "--json"))
         self.assertEqual(status["draft"], [])
-        self.assertEqual(status["approve"], ["UC-001 Book a slot"])
+        self.assertEqual(status["approve"], ["slot-booking: 1 — UC-001"])
         self.run_ok("approve", "UC-001", "--by", "An")
         status = json.loads(self.run_ok("status", "--json"))
         self.assertEqual(len(status["design"]), 1)
@@ -340,7 +369,95 @@ class VaultCase(unittest.TestCase):
         self.add_signal(note, '| 1 | wish | Something | SRC-1: "x" | slot-booking | drafted | |')
         out = self.run_cmd("check").stdout
         self.assertIn("type 'wish' is not valid", out)
-        self.assertIn("'Lands in' names no UC or BR", out)
+        self.assertIn("'Lands in' names no UC, BR or UX", out)
+
+    def test_signal_command_changes_one_row(self):
+        self.new("feature", "Slot Booking")
+        note = self.new("int", "Kickoff call")
+        self.add_signal(note, '| 1 | as-is | Staff book by phone | SRC-1: "x" | ? | new | |\n'
+                              '| 2 | requirement | Book a slot | SRC-1: "y" | slot-booking | new | |')
+        self.run_ok("signal", "INT-001", "1", "--status", "recorded", "--lands", "feature page", "--feature", "slot-booking")
+        self.assertIn("| 1 | as-is | Staff book by phone | SRC-1: \"x\" | slot-booking | recorded | feature page |", note.read_text())
+        self.assertIn("| slot-booking | new | |", note.read_text())  # row 2 is untouched
+        self.assertIn("names no UC, BR or UX", self.run_cmd("signal", "INT-001", "2", "--status", "drafted", "--lands", "INT-001").stdout)
+        self.assertNotEqual(self.run_cmd("signal", "INT-001", "9", "--status", "new").returncode, 0)
+        self.run_ok("signal", "INT-001", "1", "2", "--status", "question")
+        self.assertEqual(note.read_text().count("| question |"), 2)
+        self.assertIn("2 in INT-001", self.run_ok("status", "slot-booking"))
+        self.edit(note, "## Open questions\n", "## Open questions\n\n- [ ] Q: By phone or online? (owner: client)\n  A:\n")
+        self.assertIn("By phone or online?", self.run_ok("questions", "--feature", "slot-booking"))
+        self.assertNotEqual(self.run_cmd("signal", "INT-001", "2", "--status", "done").returncode, 0)
+
+    def test_check_takes_an_id_and_refuses_what_it_cannot_check(self):
+        self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.assertIn("1 file(s) checked", self.run_cmd("check", "UC-001").stdout)
+        self.assertNotEqual(self.run_cmd("check", "UC-9").returncode, 0)
+        self.assertNotEqual(self.run_cmd("check", "bigin.md").returncode, 0)
+        uc.write_text(uc.read_text().replace("type: use-case", "type: usecase"))
+        self.assertIn("no known 'type'", self.run_cmd("check").stdout)
+        self.assertEqual(self.new("uc", "Cancel", "--feature", "slot-booking").name, "UC-002-cancel.md")
+
+    def test_answer_is_read_in_any_layout(self):
+        self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "## Open questions\n", "## Open questions\n\n"
+                  "- [ ] Q: How long is a slot when the member\n  books it online? (owner: Client)\n"
+                  "  Options: a) 30 minutes (recommended)\n  · b) 60 minutes\n\nA: a (Anna, 2026-01-05)\n"
+                  "* [ ] Q: Who may cancel a booking for a member? (owner: team)\n  A:\n")
+        out = self.run_ok("questions")
+        self.assertIn("[client, answered - not applied yet] How long is a slot when the member books it online?", out)
+        self.assertIn("[team] Who may cancel", out)
+
+    def test_delta_story_ends_the_stale_warning(self):
+        self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.new("ep", "Members book online", "--feature", "slot-booking")
+        old = self.new("us", "Book a free slot", "--epic", "EP-001")
+        self.edit(old, "built_from: []", "built_from: [UC-001@1]")
+        self.assertNotEqual(self.run_cmd("approve", "US-001", "--by", "Nam").returncode, 0)  # UC-001 is a draft
+        self.assertNotEqual(self.run_cmd("approve", "UC-001", "--by", " ").returncode, 0)
+        self.run_ok("approve", "UC-001", "--by", "Nam")
+        self.run_ok("approve", "US-001", "--by", "Nam")
+        self.edit(uc, "version: 1", "version: 2")
+        self.assertIn("US-001 was built from UC-001@1", self.run_ok("status", "UC-001"))
+        new = self.new("us", "Book a slot, changed", "--epic", "EP-001")
+        self.edit(new, "built_from: []", "built_from: [UC-001@2]")
+        self.edit(new, "---\n\n#", "delta_of: US-001\n---\n\n#")
+        self.assertNotIn("US-001 was built from", self.run_ok("status", "slot-booking"))
+        self.assertNotEqual(self.run_cmd("status", "no-such-feature").returncode, 0)
+
+    def test_titles_are_cleaned(self):
+        note = self.new("int", " [URGENT] fix | this\nstatus: withdrawn ")
+        self.assertIn("title: [URGENT] fix / this status: withdrawn\nstatus: raw", note.read_text())
+        self.assertIn("[URGENT] fix / this", self.run_ok("status"))
+        self.assertNotEqual(self.run_cmd("new", "int", "  ").returncode, 0)
+        self.assertNotEqual(self.run_cmd("new", "int", "Lost", "--file", "nope.txt").returncode, 0)
+        self.assertEqual(len(list((self.vault / "00-inbox").glob("INT-*.md"))), 1)
+
+    def test_pipe_inside_a_cell_is_an_error(self):
+        self.new("feature", "Slot Booking")
+        note = self.new("int", "Kickoff call")
+        self.add_signal(note, '| 1 | requirement | Book a | b slot | SRC-1: "x" | slot-booking | new | |')
+        self.assertIn("Is there a '|' inside a cell", self.run_cmd("check").stdout)
+        self.assertNotEqual(self.run_cmd("signal", "INT-001", "1", "--status", "rejected").returncode, 0)
+        self.assertIn("| slot-booking | new |", note.read_text())
+
+    def test_ids_in_quotes_and_the_log_are_not_links(self):
+        self.new("feature", "Slot Booking")
+        src = self.vault / "US-001-story.txt"
+        src.write_text("As in EP-009, we need this\n")
+        self.run_ok("new", "int", "Client stories", "--file", str(src))
+        note = next((self.vault / "00-inbox").glob("INT-001-*.md"))
+        self.add_signal(note, '| 1 | requirement | Do it | SRC-1: "As in EP-009, we need this" | slot-booking | new | |')
+        self.run_ok("check")
+
+    def test_parallel_new_gives_different_ids(self):
+        self.new("feature", "Slot Booking")
+        runs = [subprocess.Popen([sys.executable, str(BIGIN), "new", "br", f"Rule {i}", "--feature", "slot-booking"],
+                                 cwd=self.vault, stdout=subprocess.PIPE, text=True) for i in range(8)]
+        ids = [r.communicate()[0].split()[0] for r in runs]
+        self.assertEqual(len(set(ids)), 8, ids)
 
     def test_trace_shows_both_directions(self):
         self.new("feature", "Slot Booking")

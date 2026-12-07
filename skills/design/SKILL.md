@@ -31,9 +31,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
 7. **List what you added.** Every screen, field or action no use case, rule or signal asked for goes
    under `## Assumptions` with its reason. These are the team's own decisions: no question for them.
 8. **Stamp it:** `built_from: [UC-003@2, …]` with each use case's current version. On an update, raise
-   `version` and add a Changelog line.
+   `version` and add a Changelog line. Mark each `design` signal you used:
+   `bigin signal INT-### <n> --status drafted --lands UX-###`.
 9. **Get a second reading** from the `spec-reviewer` agent: is every step of every use case on a
-   screen, and is anything on a screen that no source asked for?
+   screen, and is anything on a screen that no source asked for? Cannot start the agent → rules section 8.
 10. **Report** the file, the prototype path, the open questions and the proposals shown as proposed. A person reviews with
    `/bigin-ba:approve UX-###`.
 

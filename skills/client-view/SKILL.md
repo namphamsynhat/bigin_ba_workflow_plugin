@@ -1,7 +1,7 @@
 ---
 name: client-view
-description: Builds a sourced profile of one client person from everything they said in the vault - what they want, how they decide, what they pushed back on, the words they use - and reviews a use case, rule, design, prototype or story as that person would. Use for "build the client view for Anna", "review UC-012 as Anna", "what would the client think of this", or before sending work to the client.
-argument-hint: "build <person> | review <id, feature or prototype path> as <person>"
+description: Builds a sourced profile of one client person from everything they said in the vault - what they want, how they decide, what they pushed back on, the words they use - then reviews a use case, rule, design, prototype or story as that person would, or plays that person so the team can rehearse a meeting. Use for "build the client view for Anna", "review UC-012 as Anna", "rehearse the demo with Anna", "what would the client think of this", or before sending work to the client.
+argument-hint: "build <person> | review <id, feature or prototype path> as <person> | rehearse <id, feature or prototype path> as <person>"
 ---
 
 # Client view
@@ -34,6 +34,7 @@ client contacts and ask. One profile per person: `04-clients/<name>.md`.
    - what they agree to fast, and where they slow down, object or ask for proof
    - the reason they give for a decision ("because …")
    - what they wave away as not important
+   - what they pass to someone else, and to whom ("finance decides that", "I need to ask my manager")
 
    Steps 3 and 4 collect evidence. Keep that list in your working notes. It is not the profile.
 5. Write the profile as [The profile](#the-profile) says: what we now know about the person, not a
@@ -54,7 +55,7 @@ person. The transcripts hold the evidence; the profile holds what we concluded f
 | Section | Holds |
 |---------|-------|
 | In short | At most 120 words, no ids: who they are, what they want, how they decide, and what to do when we show them work. Rewrite it at every refresh. |
-| Who they are | Role, what they are responsible for, what they sign off. |
+| Who they are | Role, what they are responsible for, what they sign off. Then what they do not decide, and who does: `Hands to <role or name>: <topic>`. |
 | What they want | The business results they are after, not features. |
 | What they care about most | Topics they raise by themselves or come back to, strongest first. One line each: the topic, and what they want from it. |
 | How they decide | The pattern behind several remarks, strongest first. Never one requirement repeated. Each row says what the team must do because of it, and gives the one quote that shows it best. |
@@ -85,23 +86,32 @@ Writing it:
 
 ## Review as the person
 
-1. Read the profile. Missing → offer to build it, and stop. Notes newer than `read_through` → say how
+1. Check the profile. Missing → offer to build it, and stop. Notes newer than `read_through` → say how
    many, and offer a refresh first.
-2. Read the whole target: the file and what it cites. For a feature, all its use cases in flow order.
-   For a prototype, the HTML file and its design.
-3. Write the review from [review-template.md](review-template.md) to
-   `04-clients/reviews/<date>-<target>-<name>.md`:
-   - Speak as the person, in their words, in business language.
-   - Every issue names the principle or quote behind it. No source, no issue.
-   - Rank by what this person cares about, not by general good practice.
-   - Something they already rejected, showing up again, is a `blocker`. Quote what they said.
-   - A reaction the profile cannot support goes under "I would ask", as a question.
-   - Each issue has a concrete fix the team can make.
+2. Give the review to the `client-reviewer` agent. This conversation may have written the work, and a
+   writer reads their own text kindly; the agent reads it fresh. Give it only the profile path and
+   the target: an id, a feature slug or a prototype path. Do not tell it what you think of the work,
+   what the team intended, or what to look for.
+3. Save what it returns to `04-clients/reviews/<date>-<target>-<name>.md` and fill in `date`. Save it
+   as returned: do not add, drop, reword or soften an issue. If you disagree with one, say so in the
+   chat.
 4. Show in the chat: the verdict, the top issues with their reason, and the number of "I would ask" points.
+
+The review rules live in the agent: every issue names a principle or a quote, and what the profile
+cannot support becomes a question.
+
+## Rehearse with the person
+
+A practice meeting before a demo, a walkthrough or a sign-off call: you play the client person, the
+team member presents the work and answers. Follow [rehearse.md](rehearse.md).
 
 ## Rules
 
 - This is a prediction, not the client's answer. It never replaces a real approval or a real reply.
+- A review and a rehearsal hold our words, not the client's. Never capture them with
+  `/bigin-ba:intake`, never cite them as a source, and never use them to fill an `A:` line or to
+  build a profile.
 - Write only inside `04-clients/`. Never edit the reviewed file, add a question to it, or set a status.
-- To act on a point, the person captures it with `/bigin-ba:intake` or fixes the draft themselves.
+- To act on a point, the person fixes the draft themselves, or asks the real client and captures
+  the reply with `/bigin-ba:intake`.
 - Keep other people's email addresses, phone numbers and secrets out of the profile.

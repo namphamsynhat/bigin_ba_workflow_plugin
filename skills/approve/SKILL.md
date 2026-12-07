@@ -21,23 +21,11 @@ lists each file, what there is to decide, and every question once.
 
 Ask every open question and proposal of the session before you show any file.
 
-- Use the AskUserQuestion tool, up to 4 questions per call. Use the question's `Options:` as the
-  choices, the recommended one first. For a proposal the choices are "Yes, as proposed" and "No".
-- Add two choices to every open question: **Working answer** (build with our pick for now; the
-  client confirms later) and **Skip** (wait for the client).
-- Keep each question word for word. Do not shorten it into something else.
+Ask them and write down what they chose as steps 3 and 4 of
+`${CLAUDE_PLUGIN_ROOT}/skills/answer/SKILL.md` say.
 
-Then write down what they chose, in the file where the question lives, with their name and the date:
-
-| They chose | Do |
-|------------|----|
-| an option, or their own answer | Fill `A:`. Apply it to the text, raise `version`, add a Changelog line, tick the box, add `(applied v<version>)`. |
-| yes to a proposal | Fill `A:`, tick the box, add `(applied)`. No text changes. |
-| a working answer | Write it into the text, reword the question as a proposal with `(confirm)`, raise `version`. |
-| skip, on an open question | Leave it. The files it holds cannot be approved in this session: say which. |
-| skip, on a proposal | Leave it. The file can still be approved; its stories wait. |
-
-One answer on the feature page settles it for every file it names.
+A skipped open question: the files it holds cannot be approved in this session; say which. A skipped
+proposal: the file can still be approved; its stories wait.
 
 ## 3. Show the card of each file
 
@@ -50,7 +38,8 @@ source at all. For those steps only, show the step rows from the file.
 - Say that approving confirms every assumption on the card. One they reject → change the text, raise
   `version`, and rewrite the line as `Rejected — …`.
 - For a design, give the prototype path to open in a browser.
-- If a review of this id exists in `04-clients/reviews/`, show its verdict and blockers.
+- If a review of this id (`type: client-review`) exists in `04-clients/reviews/`, show its verdict
+  and blockers.
 - For a Jira-sourced use case: if `jira_ready_statuses` is set and the ticket is not in one of them,
   say so.
 

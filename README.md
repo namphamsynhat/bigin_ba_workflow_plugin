@@ -33,11 +33,13 @@ connect Claude Meetings (or another transcript tool). For email, connect any mai
 |------|-----|
 | Once per project | `/bigin-ba:setup` |
 | New material arrived | `/bigin-ba:intake` — paste text, give a file, name Jira keys, or `sweep` |
-| "What now?" | `/bigin-ba:next` — runs every step that needs no person, then reports |
+| New notes are in, or "what now?" | `/bigin-ba:process` — turns the new notes into signals, use cases and rules without stopping, then asks you the open questions |
+| Questions are waiting | `/bigin-ba:answer` — answer by choice; `process` starts it for you |
 | Ready to review | `/bigin-ba:approve <feature>` — one session: answer by choice, read the review cards, decide |
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
 | Build an MVP to show the client | `/bigin-ba:handoff <feature>` — a folder your development plugin builds from |
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
+| Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
 
 The single steps, if you want to run one by hand: `/bigin-ba:extract`, `/bigin-ba:draft`,
 `/bigin-ba:design`, `/bigin-ba:stories`.
@@ -56,14 +58,15 @@ INDEX.md                  generated: everything that exists, and what is waiting
   entities/               the data dictionary
 02-design/                UX-### — screens and flows; prototypes/<feature>.html
 03-stories/               EP-###/ — an epic and its US-### stories
-04-clients/               one profile per client person, and reviews written as them
+04-clients/               one profile per client person; reviews and rehearsal notes written as them
 05-handoff/               generated build packs, one folder per feature
 ```
 
 ## How review works
 
 - **Nothing is guessed.** A missing fact becomes an open question with an owner: client, team or dev.
-  Type the answer on its `A:` line, then run `/bigin-ba:next`: it writes the answer into the text.
+  `/bigin-ba:answer` asks you each one with its choices and writes your answer into the text. Or
+  type the answer on its `A:` line, then run `/bigin-ba:process`.
   `bigin questions --owner client` lists what to send.
 - **One question, one place.** A question about one use case sits in that use case. A question about
   several sits on the feature page and names them, so one answer there frees them all.
@@ -90,8 +93,8 @@ INDEX.md                  generated: everything that exists, and what is waiting
 
 | Path | What |
 |------|------|
-| `skills/` | eleven skills: `setup` `intake` `extract` `draft` `approve` `design` `stories` `handoff` `next` `ask` `client-view` |
-| `agents/` | `signal-extractor` (reads one note) · `spec-reviewer` (independent second reading) |
+| `skills/` | twelve skills: `setup` `intake` `extract` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` |
+| `agents/` | `signal-extractor` (reads one note) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
 | `templates/` | one template per file type |
 | `bin/bigin` | a small Python helper: ids, file copies, checks, status, approval. No AI. `bigin --help` |

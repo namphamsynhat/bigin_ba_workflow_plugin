@@ -33,7 +33,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
      A block made from a file holds a link to the copy in `00-inbox/files/`; that copy is the source.
      Read it to fill the frontmatter, the speakers and the Log. Do not paste it into the note
    - `## Log`: one line for what you captured, and one for anything you could not fetch
-5. **Report** the note ids. The next step is `/bigin-ba:extract`.
+5. **Report** the note ids. The next step is `/bigin-ba:process` ("process"): it extracts the notes,
+   drafts the use cases and then asks the open questions.
 
 ## Rules
 

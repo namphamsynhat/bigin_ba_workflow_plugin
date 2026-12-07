@@ -6,12 +6,14 @@ It numbers files, checks links and statuses, and reports what is waiting.
 It never writes requirement content: that is the job of the skills.
 """
 import argparse
+import contextlib
 import datetime
 import json
 import os
 import re
 import shutil
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
@@ -47,17 +49,18 @@ FOLDERS = [INBOX, f"{INBOX}/files", f"{REQ}/features", f"{REQ}/use-cases",
 
 ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US)-(\d{3,})\b")
 BUILT_RE = re.compile(r"^(INT|UC|BR|UX|EP|US)-\d{3,}@\d+$")
-Q_RE = re.compile(r"^\s*- \[([ xX])\] Q:\s*(.+)$")
-A_RE = re.compile(r"^\s+A:\s*(.*)$")
+Q_RE = re.compile(r"^\s*[-*] \[([ xX])\] Q:\s*(.+)$")
+A_RE = re.compile(r"^\s*A:\s*(.*)$")
 OPTIONS_RE = re.compile(r"^\s+Options:\s*(.*)$")
 STEP_RE = re.compile(r"^\|\s*([SAE]\d+(?:\.\d+)?)\s*\|.*\|([^|]*)\|\s*$", re.M)
 SUMMARY_WORDS = 120
-OWNER_RE = re.compile(r"\(owner:\s*([a-z]+)\)")
+OWNER_RE = re.compile(r"\(owner:\s*([a-z]+)\)", re.I)
 REF_RE = re.compile(r"\(ref:\s*([^)]*)\)")
 ASSUME_RE = re.compile(r"^- (A\d+):\s*(.+)$")
 CONFIRM_RE = re.compile(r"\(confirm\)")
 MAX_CLIENT_QUESTIONS = 5
 APPLIED_RE = re.compile(r"\(applied\b[^)]*\)")
+SEE_RE = re.compile(r"see\s+([\w-]+)", re.I)  # "A: see UC-003 (applied)": the question is kept in that file
 RAW_RE = re.compile(r"^## Raw\s*$.*?(?=^## Signals\s*$(?![\s\S]*^## Signals\s*$))", re.M | re.S)
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
@@ -71,7 +74,8 @@ STATUS = {
     "epic": {"draft", "approved", "done", "removed"},
     "story": {"draft", "approved", "done", "removed"},
 }
-SIGNAL_STATUS = {"new", "drafted", "question", "conflict", "rejected", "withdrawn"}
+SIGNAL_STATUS = {"new", "drafted", "recorded", "question", "conflict", "rejected", "withdrawn"}
+LANDS_RE = re.compile(r"\b(UC|BR|UX)-\d{3,}\b")  # where a drafted signal may land
 SIGNAL_TYPES = {"requirement", "rule", "as-is", "pain", "decision", "question", "design"}
 OWNERS = {"client", "team", "dev"}
 APPROVABLE = {"use-case", "rule", "design", "epic", "story"}
@@ -102,7 +106,7 @@ def squash(text):
 
 def find_vault(start=None):
     env = os.environ.get("BIGIN_VAULT")
-    here = Path(env or start or os.getcwd()).resolve()
+    here = Path(start or env or os.getcwd()).resolve()
     for folder in [here, *here.parents]:
         if (folder / CONFIG).is_file():
             return folder
@@ -129,7 +133,7 @@ def split_front(text):
             continue
         key, value = line.split(":", 1)
         value = value.strip()
-        if value.startswith("[") and value.endswith("]"):
+        if key.strip() != "title" and value.startswith("[") and value.endswith("]"):
             meta[key.strip()] = [v.strip().strip("'\"") for v in value[1:-1].split(",") if v.strip()]
         else:
             meta[key.strip()] = value.strip("'\"")
@@ -162,6 +166,7 @@ class Doc:
         self.title = self.meta.get("title", "")
         self.status = self.meta.get("status", "")
         self.feature = self.meta.get("feature", "")
+        self._questions = None
 
     def version(self):
         v = self.meta.get("version", "")
@@ -170,26 +175,42 @@ class Doc:
     def questions(self):
         """Every question in the file. state: open (no answer) · answered (answer not applied yet) · closed.
         confirm: the question carries our proposal, already in the text; the client only says yes or no."""
+        if self._questions is None:  # parsed once: every report asks for them many times
+            self._questions = self._read_questions()
+        return self._questions
+
+    def _read_questions(self):
         out, lines = [], self.clean.splitlines()
         for i, line in enumerate(lines):
             m = Q_RE.match(line)
             if not m:
                 continue
-            answer = options = ""
-            for nxt in lines[i + 1:i + 3]:  # an optional "Options:" line, then "A:"
-                if OPTIONS_RE.match(nxt):
-                    options = OPTIONS_RE.match(nxt).group(1).strip()
+            # the question may wrap over lines; then an optional "Options:" line, then "A:"
+            part, at, gap = {"q": [m.group(2)], "o": [], "a": []}, "q", False
+            for nxt in lines[i + 1:]:
+                o, a = OPTIONS_RE.match(nxt), A_RE.match(nxt)
+                if not nxt.strip():
+                    gap = True
                     continue
-                answer = A_RE.match(nxt).group(1).strip() if A_RE.match(nxt) else ""
-                break
-            owner, ref = OWNER_RE.search(line), REF_RE.search(line)
+                if re.match(r"\s*[-*] |#", nxt) or (gap and not (o or a)):
+                    break
+                if a and at != "a":
+                    at, nxt = "a", a.group(1)
+                elif o and at == "q":
+                    at, nxt = "o", o.group(1)
+                part[at].append(nxt.strip())
+                gap = False
+            text, options, answer = (" ".join(filter(None, part[k])) for k in "qoa")
+            owner, ref = OWNER_RE.search(text), REF_RE.search(text)
             if APPLIED_RE.search(answer) or (m.group(1) != " " and not answer):
                 state = "closed"
             else:
                 state = "answered" if answer else "open"
-            out.append({"state": state, "owner": owner.group(1) if owner else "",
-                        "confirm": bool(CONFIRM_RE.search(line)), "options": options,
-                        "text": CONFIRM_RE.sub("", REF_RE.sub("", OWNER_RE.sub("", m.group(2)))).strip(),
+            see = SEE_RE.match(answer)
+            out.append({"state": state, "owner": owner.group(1).lower() if owner else "",
+                        "see": see.group(1) if see else "",
+                        "confirm": bool(CONFIRM_RE.search(text)), "options": options,
+                        "text": CONFIRM_RE.sub("", REF_RE.sub("", OWNER_RE.sub("", text))).strip(),
                         "refs": sorted({x.group(0) for x in ID_RE.finditer(ref.group(1))} if ref else ()),
                         "doc": self})
         return out
@@ -202,7 +223,7 @@ class Doc:
             a = ASSUME_RE.match(line)
             if a and not a.group(2).startswith("Rejected"):
                 owner = OWNER_RE.search(line)
-                out.append((a.group(1), owner.group(1) if owner else "", OWNER_RE.sub("", a.group(2)).strip()))
+                out.append((a.group(1), owner.group(1).lower() if owner else "", OWNER_RE.sub("", a.group(2)).strip()))
         return out
 
     def section(self, name):
@@ -222,34 +243,47 @@ class Doc:
     def signals(self):
         """Rows of the '## Signals' table as dicts."""
         m = re.search(r"^## Signals\s*$(.*?)(?=^## |\Z)", self.clean, re.M | re.S)
-        rows = []
+        rows, width = [], 7
         for line in (m.group(1).splitlines() if m else []):
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 7 and cells[0].isdigit():
-                rows.append(dict(zip(["n", "type", "signal", "quote", "feature", "status", "lands"], cells)))
+            if cells[0] == "#":
+                width = len(cells)
+            elif cells[0].isdigit():
+                shifted = len(cells) != width  # not the header's columns: a '|' inside a cell
+                cells += [""] * (7 - len(cells))
+                rows.append(dict(zip(["n", "type", "signal", "quote", "feature", "status", "lands"], cells),
+                                 shifted=shifted))
         return rows
 
     def source_text(self):
         """The raw source of an intake note: its Raw section plus the files it links to, for matching."""
         m = RAW_RE.search(COMMENT_RE.sub("", self.body))
         text = m.group(0) if m else ""
-        for name in set(re.findall(r"\]\((files/[^)]+)\)", text)):
+        self.unread = []  # sources we cannot read as text: quotes from them cannot be judged
+        for name in sorted(set(re.findall(r"\[(files/[^\]]+)\]\(", text))):
             try:
                 text += (self.path.parent / name).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
-                return None  # a source we cannot read as text: do not judge the quotes
+                self.unread.append(name)
         return squash(text)
 
     def refs(self):
         """Every artifact id this file mentions, except its own."""
         head = self.text[:len(self.text) - len(self.body)]
-        found = {m.group(0) for m in ID_RE.finditer(head + self.clean)}
+        body = head + self.clean
+        if self.type == "intake":  # its title, signals and analysis hold the client's words and ids, not ours
+            body = " ".join([row["lands"] for row in self.signals()] + [r for q in self.questions() for r in q["refs"]])
+        found = {m.group(0) for m in ID_RE.finditer(body)}
         found.discard(self.id)
         return found
 
 
+SKIPPED = []  # files named like a document that load() could not read as one
+
+
 def load(vault):
     docs = []
+    SKIPPED.clear()
     for folder in (INBOX, REQ, DESIGN, STORIES):
         for path in sorted((vault / folder).rglob("*.md")):
             if "files" in path.relative_to(vault / folder).parts[:-1]:
@@ -257,6 +291,8 @@ def load(vault):
             doc = Doc(path, vault)
             if doc.type in STATUS:
                 docs.append(doc)
+            elif ID_RE.match(path.name):
+                SKIPPED.append(doc.rel)
     return docs
 
 
@@ -272,9 +308,21 @@ def pending(docs):
             for q in d.questions() if q["state"] != "closed"]
 
 
+_held = [None, {}, {}]  # the docs list last indexed, then its questions by file and by the id they name
+
+
 def blockers(doc, docs):
     """Unsettled questions that stop this file: its own, and those elsewhere that name it in (ref: ...)."""
-    return [q for q in pending(docs) if q["doc"] is doc or doc.id in q["refs"]]
+    if _held[0] is not docs:  # index the vault once, not once per file
+        own, named = {}, {}
+        for n, q in enumerate(pending(docs)):
+            own.setdefault(id(q["doc"]), []).append((n, q))
+            for ref in q["refs"]:
+                named.setdefault(ref, []).append((n, q))
+        _held[:] = docs, own, named
+    found = dict(_held[1].get(id(doc), []))
+    found.update(_held[2].get(doc.id, []))
+    return [found[n] for n in sorted(found)]
 
 
 def soft(q):
@@ -295,20 +343,38 @@ def words(text):
     return frozenset(w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2)
 
 
-def twins(docs):
-    """Pairs of questions in different files that ask the same thing, when at least one is still open."""
+def alike(docs):
+    """Pairs of questions in different files that ask the same thing."""
     qs = [(q, words(q["text"])) for d in docs for q in d.questions()]
+    qs = [(q, w) for q, w in qs if len(w) >= 4]
+    # Two questions that share 80% of their words share one of the rarest fifth of each, so only
+    # questions that meet under such a word are compared, not every question with every other.
+    count = {}
+    for _, w in qs:
+        for word in w:
+            count[word] = count.get(word, 0) + 1
+    met, pairs = {}, set()
+    for i, (_, w) in enumerate(qs):
+        rare = sorted(w, key=lambda word: (count[word], word))[:len(w) - (4 * len(w) + 4) // 5 + 1]
+        for word in rare:
+            pairs.update((j, i) for j in met.get(word, ()))
+            met.setdefault(word, []).append(i)
     out = []
-    for i, (a, wa) in enumerate(qs):
-        for b, wb in qs[i + 1:]:
-            if a["doc"] is b["doc"] or "open" not in (a["state"], b["state"]) or len(wa) < 4:
-                continue
-            if len(wa & wb) / len(wa | wb) >= 0.8:
-                out.append((a, b))
+    for i, j in sorted(pairs):
+        (a, wa), (b, wb) = qs[i], qs[j]
+        if a["doc"] is b["doc"]:
+            continue
+        if len(wa & wb) / len(wa | wb) >= 0.8:
+            out.append((a, b))
     return out
 
 
 # ---------- checks ----------
+
+def replaced(doc, ids):
+    """An approved story is never edited: a newer story that names it in delta_of carries the change."""
+    return any(d.meta.get("delta_of") == doc.id and d.status != "removed" for d in ids.values())
+
 
 def check_doc(doc, ids, features):
     """Return (errors, warnings) for one file."""
@@ -359,27 +425,38 @@ def check_doc(doc, ids, features):
             continue
         ref, ver = item.split("@")
         src = ids.get(ref)
-        if src and src.version() > int(ver):
+        if src and src.version() > int(ver) and not replaced(doc, ids):
             warn.append(f"stale: built from {item}, but {ref} is now version {src.version()}")
-        if src and src.status == "removed":
+        if src and src.status == "removed" and not replaced(doc, ids):
             warn.append(f"stale: built from {ref}, which was removed")
     if doc.type == "intake":
-        source = doc.source_text()
+        source, unquoted = doc.source_text(), []
         for row in doc.signals():
             where = f"signal #{row['n']}"
+            if row["shifted"]:
+                err.append(f"{where}: the row does not have the columns of the table header. "
+                           "Is there a '|' inside a cell? Write '/' instead")
+                continue  # its cells are not where they should be: nothing else can be judged
             quoted = re.findall(r'"([^"]+)"', row["quote"].replace("“", '"').replace("”", '"'))
             if source and row["status"] != "withdrawn" and not (quoted and all(
                     squash(part) in source for q in quoted for part in re.split(r"\.\.\.|…", q))):
-                warn.append(f"{where}: its quote is not in the source, word for word")
+                unquoted.append(row["n"])
             if row["type"] not in SIGNAL_TYPES:
                 err.append(f"{where}: type '{row['type']}' is not valid")
             if row["status"] not in SIGNAL_STATUS:
                 err.append(f"{where}: status '{row['status']}' is not valid")
-            if row["status"] == "drafted" and not ID_RE.search(row["lands"]):
-                err.append(f"{where}: status is drafted but 'Lands in' names no UC or BR")
+            if row["status"] == "drafted" and not LANDS_RE.search(row["lands"]):
+                err.append(f"{where}: status is drafted but 'Lands in' names no UC, BR or UX")
+            if row["status"] == "recorded" and not row["lands"]:
+                err.append(f"{where}: status is recorded but 'Lands in' does not name the page")
             slug = row["feature"]
             if slug and slug != "?" and slug not in features:
                 err.append(f"{where}: feature '{slug}' has no page")
+        for name in doc.unread:
+            warn.append(f"quotes are not checked against {name}: it is not plain text")
+        if unquoted:  # one line per note: a migrated note has thousands of these
+            warn.append(f"{len(unquoted)} signal(s) whose quote is not in the source, word for word: #"
+                        + ", #".join(unquoted[:10]) + (f" and {len(unquoted) - 10} more" if len(unquoted) > 10 else ""))
     return err, warn
 
 
@@ -405,13 +482,40 @@ def check_all(docs):
                 results[doc.rel][0 if doc.status == "draft" else 1].append(
                     f"built from {ref}, which has a proposal the client has not confirmed. "
                     f"Stories wait for the answer: {q['text'][:60]}")
-    for a, b in twins(docs):
-        if a["state"] != "open":
+    # A copy closed with 'A: see X (applied)' is a pointer to X, not an answer and not a second copy.
+    def kept_in(q):
+        return ids.get(q["see"])
+
+    def rank(q):  # where a question asked twice stays: the feature page first, then the lowest id
+        return q["doc"].type != "feature", q["doc"].id
+
+    same, held = {}, set()  # one line per question, however many files repeat it
+    for a, b in alike(docs):
+        if kept_in(a) or kept_in(b):
+            held.update(id(p) for p, q in ((a, b), (b, a)) if kept_in(p) is q["doc"] and not kept_in(q))
+            continue
+        if "open" not in (a["state"], b["state"]):
+            continue
+        if a["state"] == b["state"]:
+            b, a = sorted((a, b), key=rank)  # both open: only the copy is warned, so two writers agree
+        elif a["state"] != "open":
             a, b = b, a
-        how = "is also open in" if b["state"] == "open" else "is already answered in"
-        results[a["doc"].rel][1].append(
-            f"same question {how} {b['doc'].id}: keep it in one file, and close this one with "
-            f"'A: see {b['doc'].id} (applied)': {a['text'][:60]}")
+        same.setdefault((a["doc"].rel, a["text"]), []).append(b)
+    for (rel, text), others in same.items():
+        done = [b for b in others if b["state"] != "open"]
+        where = [b["doc"].id for b in sorted(done or others, key=rank)]
+        where = sorted(set(where), key=where.index)
+        results[rel][1].append(
+            f"same question {'is already answered in' if done else 'is also open in'} {some(where, 3)}: keep it "
+            f"in {where[0]}, and close this one with 'A: see {where[0]} (applied)': {text[:60]}")
+    for doc in docs:
+        for q in doc.questions():
+            if kept_in(q) and id(q) not in held and len(words(q["text"])) >= 4:
+                results[doc.rel][1].append(
+                    f"closed with 'see {q['see']}', but {q['see']} does not hold this question, so nobody "
+                    f"is asked. Ask it in one file: {q['text'][:60]}")
+    for rel in SKIPPED:
+        results[rel] = (["the frontmatter has no known 'type', so the file is not read. Fix its first lines"], [])
     return results
 
 
@@ -435,6 +539,12 @@ def pack_meta(readme):
         return {}
 
 
+def some(items, n=8):
+    """A short list for a report line: the first few, then how many more."""
+    items = sorted(set(items))
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
+
+
 def waiting(docs, vault=None):
     """What the vault is waiting for, as (step, lines) in workflow order."""
     ids = by_id(docs)
@@ -455,7 +565,7 @@ def waiting(docs, vault=None):
             elif row["status"] in ("question", "conflict"):
                 blocked.append(d.id)
     steps.append(("draft — signals not in a use case yet (rows: bigin trace <feature>)",
-                  [f"{slug}: {len(rows)} from {', '.join(sorted(set(rows)))}"
+                  [f"{slug}: {len(rows)} from {some(rows)}"
                    for slug, rows in sorted(per_feature.items())]))
     blocked = [f"signals held by a question or conflict: {blocked.count(i)} in {i}" for i in sorted(set(blocked))]
 
@@ -472,7 +582,7 @@ def waiting(docs, vault=None):
         if q["state"] == "open" and not q["confirm"]:
             asks.setdefault(q["owner"] or "no owner", []).append(q["doc"].id)
     steps.append(("answer — open questions",
-                  [f"{owner}: {len(v)} in {', '.join(sorted(set(v)))}" for owner, v in sorted(asks.items())]
+                  [f"{owner}: {len(v)} in {some(v)}" for owner, v in sorted(asks.items())]
                   + blocked))
 
     proposals = {}
@@ -480,14 +590,17 @@ def waiting(docs, vault=None):
         if soft(q):
             proposals.setdefault(q["owner"] or "no owner", []).append(q["doc"].id)
     steps.append(("confirm — our proposals, waiting for a yes (work goes on; stories wait)",
-                  [f"{owner}: {len(v)} in {', '.join(sorted(set(v)))}" for owner, v in sorted(proposals.items())]))
+                  [f"{owner}: {len(v)} in {some(v)}" for owner, v in sorted(proposals.items())]))
 
     hard = [q for q in todo if not soft(q)]
     held = {q["doc"].id for q in hard} | {ref for q in hard for ref in q["refs"]}
     waits = {q["doc"].id for q in todo if soft(q)} | {ref for q in todo if soft(q) for ref in q["refs"]}
-    ready = [f"{d.id} {d.title}" for d in live
-             if d.type in APPROVABLE and d.status == "draft" and d.id not in held]
-    steps.append(("approve — drafts with no open question (a person decides)", ready))
+    ready = {}
+    for d in live:
+        if d.type in APPROVABLE and d.status == "draft" and d.id not in held:
+            ready.setdefault(d.feature or "?", []).append(d.id)
+    steps.append(("approve — drafts with no open question (a person decides)",
+                  [f"{slug}: {len(v)} — {some(v)}" for slug, v in sorted(ready.items())]))
 
     built = {}
     for d in live:
@@ -505,7 +618,8 @@ def waiting(docs, vault=None):
         for item in d.meta.get("built_from", []):
             ref, _, ver = item.partition("@")
             src = ids.get(ref)
-            if src and ver.isdigit() and (src.version() > int(ver) or src.status == "removed"):
+            if (src and ver.isdigit() and (src.version() > int(ver) or src.status == "removed")
+                    and not replaced(d, ids)):
                 stale.append(f"{d.id} was built from {item}; {ref} is now "
                              + ("removed" if src.status == "removed" else f"version {src.version()}"))
     for readme in sorted((vault / HANDOFF).glob("*/README.md")) if vault else []:
@@ -570,20 +684,60 @@ def cmd_init(args):
     print("created: " + (", ".join(made) or "nothing new (already set up)"))
 
 
+@contextlib.contextmanager
+def locked(vault):
+    """One writer at a time: two agents must not take the same id or rewrite the same table."""
+    lock, waited = vault / ".bigin.lock", 0
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 60:  # left behind by a run that was killed
+                    lock.unlink()
+            except OSError:
+                pass
+            waited += 1
+            if waited == 20:
+                print("bigin: waiting for another bigin run to finish…", file=sys.stderr)
+            time.sleep(0.1)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def cmd_new(args):
     vault = need_vault(args)
+    with locked(vault):
+        make_new(vault, args)
+
+
+def make_new(vault, args):
     docs = load(vault)
-    kind, title = args.kind, args.title.strip()
+    kind, title = args.kind, " ".join(args.title.replace("|", "/").split())
+    if not title:
+        die("the title is empty")
+    if args.file and kind != "int":
+        die("--file is for intake notes only: bigin new int \"<Title>\" --file <path>")
+    for name in args.file or []:
+        if not Path(name).expanduser().is_file():
+            die(f"{name}: no such file")
     values = {"title": title, "date": today(), "feature": args.feature or "", "epic": args.epic or ""}
     if args.feature and args.feature not in {d.id for d in docs if d.type == "feature"}:
         die(f"feature '{args.feature}' has no page. Create it: bigin new feature \"<Name>\"")
     if kind in NAMED:
         folder, template = NAMED[kind]
         values["id"] = slugify(title)
+        if values["id"] == "untitled":
+            die("the file is named after the title: it needs Latin letters or digits")
         path = vault / folder / f"{values['id']}.md"
     else:
         prefix, folder, template = KINDS[kind]
         used = [int(m.group(2)) for d in docs for m in [ID_RE.fullmatch(d.id)] if m and m.group(1) == prefix]
+        used += [int(m.group(2)) for f in (vault / folder).rglob(f"{prefix}-*.md")  # also files load() could not read
+                 for m in [ID_RE.match(f.name)] if m and m.group(1) == prefix]
         values["id"] = f"{prefix}-{max(used, default=0) + 1:03d}"
         name = f"{values['id']}-{slugify(title)}"
         if kind == "ep":
@@ -601,8 +755,6 @@ def cmd_new(args):
     text = (TEMPLATES / template).read_text(encoding="utf-8")
     for key, value in values.items():
         text = text.replace("{{" + key + "}}", value)
-    if args.file and kind != "int":
-        die("--file is for intake notes only: bigin new int \"<Title>\" --file <path>")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     if args.file:
@@ -626,6 +778,8 @@ def add_files(vault, note, files):
         while copy.exists() and copy.read_bytes() != src.read_bytes():
             copy = vault / INBOX / "files" / f"{note_id}-{src.stem}-{n}{src.suffix}"
             n += 1
+        if f"[files/{copy.name}]" in text:
+            continue  # this very file is already a block of the note
         shutil.copyfile(src, copy)
         try:
             size = f"{len(copy.read_text(encoding='utf-8').splitlines())} lines"
@@ -633,12 +787,14 @@ def add_files(vault, note, files):
             size = "not plain text - open it with the Read tool"
         block = f"SRC-{len(re.findall(r'^### SRC-', COMMENT_RE.sub('', text), re.M)) + 1}"
         entry = (f"### {block} · file · {src.name}\n\n"
-                 f"The full source, word for word: [files/{copy.name}](files/{copy.name}) ({size}).\n\n")
+                 f"The full source, word for word: [files/{copy.name}](<files/{copy.name}>) ({size}).\n\n")
         at = [m.start() for m in re.finditer(r"^## Signals\s*$", text, re.M)]
         if not at:
             die(f"{note.name} has no '## Signals' section")
         text = text[:at[-1]] + entry + text[at[-1]:]
         made.append(f"{block} files/{copy.name}")
+    if not made:
+        return made
     text = set_front(set_front(text, "status", "raw"), "updated", today())
     note.write_text(text.rstrip("\n") + f"\n- {today()} — added " + ", ".join(made) + "\n", encoding="utf-8")
     return made
@@ -654,21 +810,78 @@ def cmd_attach(args):
     write_index(vault, load(vault))
 
 
+def cmd_signal(args):
+    """Change rows of a note's Signals table, so nobody hand-edits a long shared table."""
+    vault = need_vault(args)
+    rows = {n.lstrip("#") for n in args.n}
+    if args.status is None and args.lands is None and args.feature is None:
+        die("nothing to change: give --status, --lands or --feature")
+    if args.status and args.status not in SIGNAL_STATUS:
+        die(f"status '{args.status}' is not one of: {', '.join(sorted(SIGNAL_STATUS))}")
+    with locked(vault):
+        docs = load(vault)
+        doc = by_id(docs).get(args.id)
+        if not doc or doc.type != "intake":
+            die(f"{args.id}: no intake note with that id")
+        features = {d.id for d in docs if d.type == "feature"}
+        if args.feature and args.feature != "?" and args.feature not in features:
+            die(f"feature '{args.feature}' has no page. Create it: bigin new feature \"<Name>\"")
+        lines, section, width, left = doc.path.read_text(encoding="utf-8").splitlines(keepends=True), "", 9, set(rows)
+        for i, line in enumerate(lines):
+            if line.startswith("## "):
+                section = line.strip()
+            cells = line.rstrip("\n").split("|")  # ['', ' 3 ', type, signal, quote, feature, status, lands, ...]
+            first = cells[1].strip() if len(cells) > 1 else ""
+            if section != "## Signals" or not line.startswith("|"):
+                continue
+            if first == "#":
+                width = len(cells)
+            if first not in left:
+                continue
+            if len(cells) != width:
+                die(f"{args.id} #{first}: the row does not have the columns of the table header. "
+                    "Is there a '|' inside a cell? Fix the row by hand first")
+            for at, value in ((5, args.feature), (6, args.status), (7, args.lands)):
+                if value is not None:
+                    cells[at] = f" {value.replace('|', '/')} "
+            lines[i] = "|".join(cells) + "\n"
+            left.discard(first)
+        if left:
+            die(f"{args.id} has no signal #{', #'.join(sorted(left))}. Nothing was changed")
+        doc.path.write_text(set_front("".join(lines), "updated", today()), encoding="utf-8")
+        docs = load(vault)
+        write_index(vault, docs)
+    errors = [e for e in check_doc(by_id(docs)[args.id], by_id(docs), features)[0]
+              if any(e.startswith(f"signal #{n}:") for n in rows)]
+    for e in errors:
+        print(f"ERROR {e}")
+    print(f"{args.id} #{', #'.join(sorted(rows, key=int))} updated")
+    sys.exit(1 if errors else 0)
+
+
 def cmd_status(args):
     vault = need_vault(args)
     docs = load(vault)
-    if args.feature:
-        keep = {d.id for d in docs if d.feature == args.feature} | {args.feature}
-        docs_view = [d for d in docs if d.id in keep or d.type == "intake"]
+    feature = args.feature
+    if feature:  # a feature slug, or the id of something in the feature
+        target = by_id(docs).get(feature)
+        feature = target and (target.id if target.type == "feature" else target.feature)
+        if not feature:
+            die(f"{args.feature}: no feature with that slug, and no file of a feature with that id")
+        docs_view = [d for d in docs if feature in (d.id, d.feature)
+                     or (d.type == "intake" and any(row["feature"] == feature for row in d.signals()))]
     else:
         docs_view = docs
     steps = waiting(docs_view, vault)
-    if args.feature:  # keep only the signal lines of this feature
-        steps = [(s, [l for l in lines if not s.startswith("draft") or l.startswith(args.feature + ":")])
+    if feature:  # keep only the signal lines of this feature
+        steps = [(s, [l for l in lines if not s.startswith("draft") or l.startswith(feature + ":")])
                  for s, lines in steps]
     if args.json:
         print(json.dumps({s.split(" — ")[0]: lines for s, lines in steps}, indent=2))
         return
+    errors = sum(len(e) for e, _ in check_all(docs).values())
+    if errors:  # first, so it is read even when the list below is long
+        print(f"{errors} check error(s): run `bigin check` and fix them first\n")
     empty = True
     for step, lines in steps:
         if lines:
@@ -678,16 +891,14 @@ def cmd_status(args):
                 print(f"  {line}")
     if empty:
         print("Nothing is waiting.")
-    errors = sum(len(e) for e, _ in check_all(docs).values())
-    if errors:
-        print(f"\n{errors} check error(s): run `bigin check`")
 
 
 def cmd_questions(args):
     vault = need_vault(args)
     count = 0
     docs = load(vault)
-    scope = {args.feature} | {d.id for d in docs if d.feature == args.feature}
+    scope = {args.feature} | {d.id for d in docs if d.feature == args.feature or (
+        d.type == "intake" and any(row["feature"] == args.feature for row in d.signals()))}
     for q in pending(docs):
         doc = q["doc"]
         if args.feature and not scope & {doc.id, *q["refs"]}:
@@ -729,9 +940,13 @@ def cmd_check(args):
     vault = need_vault(args)
     docs = load(vault)
     results = check_all(docs)
-    if args.file:
-        target = Path(args.file).resolve()
+    if args.file:  # an id or a path
+        doc = by_id(docs).get(args.file)
+        target = doc.path.resolve() if doc else Path(args.file).resolve()
         results = {rel: r for rel, r in results.items() if (vault / rel).resolve() == target}
+        if not results:
+            die(f"{args.file}: not a file the vault checks. Give an id, or the path of a note, "
+                "requirement, design or story")
     errors = print_results(results)
     write_index(vault, docs)
     if not errors:
@@ -744,7 +959,7 @@ def cmd_hook(_args):
     try:
         data = json.load(sys.stdin)
         written = Path(data.get("tool_input", {}).get("file_path", "")).resolve()
-    except (ValueError, OSError):
+    except (ValueError, OSError, AttributeError, TypeError):
         return
     # start from the file: the vault may be a folder inside the project, not the project folder itself
     vault = find_vault(written.parent) or find_vault(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd"))
@@ -770,6 +985,8 @@ def cmd_approve(args):
         die(f"{args.id}: nothing to approve with that id")
     if doc.status == "approved" and str(doc.version()) == doc.meta.get("approved_version", ""):
         die(f"{args.id} is already approved at version {doc.version()}", 1)
+    if not args.by.strip():
+        die("--by needs the name of the person who approved")
     features = {d.id for d in docs if d.type == "feature"}
     draft = Doc(doc.path, vault)
     draft.status, draft.meta["approved_version"] = "draft", ""
@@ -782,6 +999,12 @@ def cmd_approve(args):
             continue
         what = "open question" if q["state"] == "open" else "answer not applied to the text yet"
         errors.append(f"{what}{where}: {q['text'][:70]}")
+    if final and not doc.meta.get("built_from"):
+        errors.append("built_from is empty: name the use cases it was built from")
+    for item in (doc.meta.get("built_from", []) if final else []):
+        src = by_id(docs).get(item.split("@")[0])
+        if src and src.status != "approved":
+            errors.append(f"built from {src.id}, which is not approved yet")
     for ref, q in (unconfirmed(doc, docs) if final else []):
         errors.append(f"built from {ref}, which has a proposal the client has not confirmed: {q['text'][:70]}")
     if errors:
@@ -839,7 +1062,7 @@ def card_lines(doc, docs):
     if asks:
         out += [f"Open questions ({len(asks)}) - these stop approval"] + [l for q in asks for l in ask(q)] + [""]
     if answered:
-        out += [f"Answers not written into the text yet ({len(answered)}) - run /bigin-ba:next"] \
+        out += [f"Answers not written into the text yet ({len(answered)}) - run /bigin-ba:process"] \
                + [l for q in answered for l in ask(q)] + [""]
     if proposals:
         out += [f"Proposals the client has not confirmed ({len(proposals)})"] + [l for q in proposals for l in ask(q)] + [""]
@@ -866,8 +1089,10 @@ def cmd_card(args):
     if not doc:
         die(f"{args.id}: nothing with that id")
     if doc.type != "feature":
-        _, warnings = check_all(docs)[doc.rel]
+        errors, warnings = check_all(docs)[doc.rel]
         print("\n".join(card_lines(doc, docs)))
+        for e in errors:
+            print(f"ERROR {e}")
         for w in warnings:
             print(f"warn  {w}")
         return
@@ -906,6 +1131,9 @@ def cmd_pack(args):
     feature = ids.get(slug)
     if not feature or feature.type != "feature":
         die(f"{slug}: no feature with that slug")
+    target = args.to and Path(args.to).expanduser().resolve() / slug
+    if target and (vault in target.parents or target == vault):
+        die("--to must be a folder outside the vault")
     ucs, left = [], []
     for d in sorted((d for d in docs if d.type == "use-case" and d.feature == slug), key=lambda d: d.id):
         hard = [q for q in blockers(d, docs) if not soft(q)]
@@ -996,9 +1224,6 @@ def cmd_pack(args):
     if not (out / "acceptance.md").exists():
         print("acceptance.md is not written yet")
     if args.to:
-        target = Path(args.to).expanduser().resolve() / slug
-        if vault in target.parents or target == vault:
-            die("--to must be a folder outside the vault")
         shutil.copytree(out, target, dirs_exist_ok=True)
         print(f"copied to {target}")
 
@@ -1062,6 +1287,14 @@ def main():
     s.add_argument("files", nargs="+")
     s.set_defaults(fn=cmd_attach)
 
+    s = sub.add_parser("signal", help="change signal rows of an intake note")
+    s.add_argument("id", help="INT-###")
+    s.add_argument("n", nargs="+", help="the row number, or several")
+    s.add_argument("--status", help=" | ".join(sorted(SIGNAL_STATUS)))
+    s.add_argument("--lands", help="where it was written, e.g. 'UC-003 S2'")
+    s.add_argument("--feature", help="feature slug, or ?")
+    s.set_defaults(fn=cmd_signal)
+
     s = sub.add_parser("status", help="what is waiting, in workflow order")
     s.add_argument("feature", nargs="?")
     s.add_argument("--json", action="store_true")
@@ -1104,7 +1337,10 @@ def main():
     s.set_defaults(fn=cmd_hook)
 
     args = p.parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except BrokenPipeError:  # the reader stopped early, as in `bigin status | head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ The rules every skill and agent follows. Read this file once before you write to
 5. Gaps: assumptions and open questions
 6. Writing style
 7. The `bigin` helper
+8. Agents
 
 ## 1. The vault
 
@@ -30,11 +31,14 @@ INDEX.md                  generated: what exists and what is waiting — never e
 02-design/UX-###-*.md     screens and flows per feature
   prototypes/<slug>.html  clickable prototype
 03-stories/EP-###-*/      one epic folder: the epic and its US-### stories
-04-clients/<name>.md      how one client person thinks; reviews/ holds reviews written as them
+04-clients/<name>.md      how one client person thinks; reviews/ holds reviews and rehearsal notes
+                          written as them — a prediction, never a source
 05-handoff/<slug>/        generated build pack for a coding agent — never edit
 ```
 
-Work flows one way: **capture → extract → draft → approve → design → stories**.
+Work flows one way: **capture → extract → draft → approve → design → stories**. No step stops to
+ask the person in the middle. What needs a person becomes an open question or a proposal, and a
+feature the sources call for is created as `proposed` and reported.
 
 ## 2. Ten rules
 
@@ -69,6 +73,9 @@ Work flows one way: **capture → extract → draft → approve → design → s
 | feature | `proposed` → `active` → `built` · `dropped` |
 | use case, rule, design | `draft` → `approved` · `removed` |
 | epic, story | `draft` → `approved` → `done` · `removed` |
+| entity | `current` |
+
+A person moves a feature to `active` or `built`, and a story to `done`. The skills never do.
 
 A design, epic or story is **stale** when a use case in its `built_from` has a newer version.
 `bigin status` lists stale files. Refresh them; do not ignore them.
@@ -84,13 +91,16 @@ A signal is one claim from a source: one row in the note's `## Signals` table.
 | Signal | the claim, in one plain sentence |
 | Quote | where and what: `SRC-1: "the exact words"` |
 | Feature | the feature slug, or `?` when it is not clear |
-| Status | `new` · `drafted` · `question` · `conflict` · `rejected` · `withdrawn` |
-| Lands in | where it was written, e.g. `UC-003 S2`, `BR-004` |
+| Status | `new` · `drafted` · `recorded` · `question` · `conflict` · `rejected` · `withdrawn` |
+| Lands in | where it was written, e.g. `UC-003 S2`, `BR-004`, `feature page` |
 
 - `as-is` is how things work today. `pain` is what hurts today. `requirement` is what they want.
   A complaint is usually two rows: one `pain` and one `requirement`.
 - `design` is about look and layout only. It goes to the design, not into a use case.
+- `drafted` is written into a use case, rule or design: `Lands in` names its id. `recorded` is kept
+  as knowledge on a feature page, an entity page or the glossary: `Lands in` names the page.
 - Never use `|` inside a cell. Write `/` instead.
+- Change a row with `bigin signal`, not by hand: it is safe when several agents work at once.
 
 ## 5. Gaps: assumptions and open questions
 
@@ -167,7 +177,10 @@ One format everywhere, under `## Open questions`:
 - **Self-contained.** The reader has no other file open. For `owner: client`, use no ids and no vault
   words in the question; put ids at the end as `(ref: UC-003 S2)`.
 
-**A question lives in one file only.** Never copy it to a second file.
+**A question lives in one file only.** Never copy it to a second file. When `bigin check` reports the
+same question in two files, it names the file that keeps it. Close the other copy with a pointer:
+tick the box and write `A: see <that file's id> (applied)`. A pointer is not an answer: the question
+stays open in the file that keeps it. Never point a copy at a file whose own copy is a pointer.
 
 | The question is about | It lives in | It holds |
 |-----------------------|-------------|----------|
@@ -187,6 +200,9 @@ same files, but only their stories wait for it.
    For a proposal: "yes" changes nothing; "no, do X" changes the text.
 3. **Settled** — the answer is written into the text. `/bigin-ba:draft` does this, ticks the box and
    adds `(applied v3)` to the `A:` line. If the answer changes nothing, it adds `(applied)`.
+
+A person answers in one of two ways: `/bigin-ba:answer` asks each question in the chat and writes the
+answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 
 - Never fill `A:` or tick a box without an answer from a person or a source.
 - An answer does not open a new round. When you apply it, handle what it leaves unclear as an
@@ -215,16 +231,30 @@ same files, but only their stories wait for it.
 
 | Command | Does |
 |---------|------|
-| `bigin status [feature]` | what is waiting, in workflow order |
+| `bigin status [feature or id]` | what is waiting, in workflow order |
 | `bigin new <kind> "<Title>" [--feature slug] [--epic EP-###]` | creates a file; kinds: `int` `feature` `uc` `br` `entity` `ux` `ep` `us` `client` |
 | `bigin new int "<Title>" --file <path>` | creates a note and copies the source file in, word for word |
 | `bigin attach INT-### <path>` | adds a source file to an existing note as a new block |
+| `bigin signal INT-### <n> [<n> …] [--status s] [--lands "UC-003 S2"] [--feature slug]` | changes signal rows, several at once when they get the same values |
 | `bigin questions [--owner client] [--kind ask or confirm] [--feature slug or id]` | lists questions and proposals not settled yet, and what each holds |
 | `bigin assumptions [--owner client] [--feature slug or id]` | lists the assumptions a person has not confirmed yet |
 | `bigin card <id or feature>` | the review card: summary, changes, questions, assumptions — only what a person must read |
 | `bigin trace <id or feature>` | what it uses and what uses it |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
-| `bigin check [file]` | checks ids, links, statuses; refreshes `INDEX.md` |
+| `bigin check [id or file]` | checks ids, links, statuses; refreshes `INDEX.md` |
 | `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
 
 A hook runs the check after every write to the vault. If it reports an error, fix the file at once.
+
+## 8. Agents
+
+Some steps give work to an agent, so a reader with a fresh context does it: `signal-extractor`,
+`spec-reviewer`, `client-reviewer`.
+
+- A fork cannot start an agent, and another agent may not be able to. The main conversation can.
+- If you cannot start a reviewer (`spec-reviewer`, `client-reviewer`), do not skip the step without
+  a word and do not do the reading yourself: you wrote the text. Finish the rest, and end your
+  report with `Needs a second reading: <ids>`.
+- If you cannot start `signal-extractor`, read the note yourself by the rules in section 4.
+- If you gave work to forks or agents, their second readings are yours: when they return, run the
+  named agent on every id they list, then fix what it finds.

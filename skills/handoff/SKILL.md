@@ -25,7 +25,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    - Write only what the use cases and rules say. A gap is not filled here: name it in your report.
    - First line: `Built from: <the built_from list in the pack's README.md>`.
 3. **Get a second reading.** Give `acceptance.md` to the `spec-reviewer` agent, with the pack's
-   `use-cases.md` as its source. Fix what it finds.
+   `use-cases.md` as its source. Fix what it finds. Cannot start the agent → rules section 8.
 4. **Copy it to the code.** If the person named a folder, or `handoff_path` is set in `bigin.md`, run
    `bigin pack <feature> --to <folder>`. No folder → leave the pack in the vault and say where it is.
 5. **Report:** the pack path, what is in it, what was left out, the proposals and assumptions the

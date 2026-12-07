@@ -3,7 +3,7 @@ id: {{id}}
 type: entity
 title: {{title}}
 status: current
-features: []
+features: [{{feature}}]
 updated: {{date}}
 ---
 

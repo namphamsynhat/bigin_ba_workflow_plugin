@@ -32,4 +32,5 @@ verdict:
 
 ## Notes for the team
 
-<!-- Out of role: gaps in the profile, a profile that is behind, a disagreement with another client contact. -->
+<!-- Out of role: gaps in the profile, a profile that is behind, a disagreement with another client
+     contact, and each point this person does not decide, with who decides it. -->

@@ -17,14 +17,17 @@ Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). For e
    signal rows. For a note with `extracted_through` set, it reads only the blocks after that one.
 2. **File each row under a feature.** Read the pages in `01-requirements/features/`.
    - It fits a feature's described scope → that slug.
-   - Nothing fits and it is clearly a new capability → propose a name, ask the person, then
-     `bigin new feature "<Name>"`. Never create a feature silently.
-   - Unsure → `?` and an open question.
+   - Nothing fits and it is clearly a new capability → `bigin new feature "<Name>"`, named in the
+     client's words, and fill its first sentence and `In scope`. It stays `proposed`. Do not stop to
+     ask: name every new feature in your report, so the person can rename or merge it.
+   - Create few features: one per capability a user would name, never one per screen or per note.
+     Decide the whole list for all the notes of this run before you create the first one.
+   - Unsure → `?`, status `question`, and an open question (`owner: team`).
 3. **Set each row's status:** `new` (ready to draft) · `question` (needs an answer first) ·
    `conflict` (contradicts a use case, a rule or another signal) · `rejected` (the feature is
    `dropped`, or the row is not a requirement at all).
 4. **Write the rows** into the note's `## Signals` table. Keep existing row numbers; add new rows below.
-   Then run `bigin check <note>`. It warns when a quote is not in the source word for word: fix the
+   Then run `bigin check INT-###`. It warns when a quote is not in the source word for word: fix the
    quote from the source, or remove the row.
 5. **Write `## Analysis`**, short, as a BA briefing the team:
    - **Asks:** what the note wants, in two or three sentences
@@ -35,10 +38,12 @@ Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). For e
    note. Group rows about one decision into one question. A gap the source does not raise is not asked
    here: draft sorts it later. First run `bigin questions --feature <slug>`: if it is already asked, do not ask it again.
 7. **Update the knowledge pages:** add new terms to `GLOSSARY.md`; add `as-is` and `pain` rows to the
-   feature page's "How it works today", each with its source.
+   feature page's "How it works today", each with its source. A row that only informs, and asks for
+   nothing to be built, is then done: set it to `recorded` with `Lands in` naming the page.
 8. **Close the note:** set `status: extracted`, `extracted_through` to the last block, add a `## Log` line.
 
-Then report per note: rows by status, conflicts, questions. The next step is `/bigin-ba:draft`.
+Then report per note: rows by status, conflicts, questions, and each feature you created. The next
+step is `/bigin-ba:draft`.
 
 ## Withdrawn notes
 

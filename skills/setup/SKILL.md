@@ -12,7 +12,8 @@ Create the vault, then fill `bigin.md` with what the person tells you.
 ## Steps
 
 1. Run `bigin init`. It creates the folders, `bigin.md`, `CLAUDE.md` and the glossary. It never
-   overwrites a file that exists, so it is safe to run again.
+   overwrites a file that exists, so it is safe to run again. On a vault that already exists, compare
+   its `CLAUDE.md` with `${CLAUDE_PLUGIN_ROOT}/templates/vault-claude.md` and offer to refresh it.
 2. Read `bigin.md`. Ask only for the fields that are still blank, in one batch:
    - client name (`$ARGUMENTS` if given)
    - what is being built and for whom, in a few sentences

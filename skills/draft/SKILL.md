@@ -39,21 +39,24 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    about that use case, on the feature page with `(ref: UC-003, UC-007)` when it is about several.
 5. **Changing an existing file:** raise `version`, add a Changelog line with the source, and set an
    `approved` file back to `draft`.
-6. **Mark the signals:** set each row to `drafted` and fill `Lands in` (`UC-003 S2`).
+6. **Mark the signals** with `bigin signal INT-### <n> [<n> …] --status drafted --lands "UC-003 S2"`. A row
+   that went only to a feature page, an entity page or the glossary is `recorded`, and `Lands in`
+   names the page.
 7. **Check the set.** For the feature's use cases together, look for: a goal a signal names but no use
    case covers, a step with no failure path, a rule no step applies. Sort each as rules section 5
-   says; one that must be asked goes on the feature page. Then run `bigin check` and clear every `same question` warning: keep the
-   question in one file and close the other as the warning says.
+   says; one that must be asked goes on the feature page. Then run `bigin check` and clear every `same question` warning: the
+   warning names the file that keeps the question; close the other copy with `A: see <id> (applied)`.
 8. **Get a second reading.** Give each new or changed use case to the `spec-reviewer` agent. Fix what it
-   finds, or sort the finding as rules section 5 says.
+   finds, or sort the finding as rules section 5 says. Cannot start the agent → rules section 8.
 9. **Report** briefly. Do not paste file content: the person reviews with the card.
    Report: files created and changed, open questions by owner, proposals to confirm, the number
-   of assumptions, what was parked, and what is ready for a person to review. The next step is the person's: `/bigin-ba:approve <feature>` reviews the whole feature in one session.
+   of assumptions, what was parked, and what is ready for a person to review. The next step is the person's: `/bigin-ba:answer` for the questions, then `/bigin-ba:approve <feature>`, which reviews the whole feature in one session.
 
 ## Rules
 
-- One use case is one actor reaching one goal. If a use case grows a second actor's goal or a second
-  trigger, ask the person where to split it. Do not split it yourself.
+- One use case is one actor reaching one goal. If an existing use case grows a second actor's goal
+  or a second trigger, do not split it yourself and do not stop: write a question on it
+  (`owner: team`) with the ways to split it as `Options:`.
 - A use case says what happens, not how it looks. No screens, buttons or colours.
 - A signal that changes an approved use case in a way the client did not clearly decide becomes a
   question first, not an edit.

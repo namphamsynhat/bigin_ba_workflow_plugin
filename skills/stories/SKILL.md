@@ -16,7 +16,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    A use case with a proposal the client has not confirmed gets no story yet: `bigin status` lists it
    under `confirm`, and `bigin check` refuses a story built from it. Name it in your report with
    the proposals it waits for (`bigin questions --kind confirm`).
-   No approved design → say so, and ask whether to go on without screens.
+   No approved design → write the stories without screens, and say so in your report.
 2. **Epic.** One epic per feature: `bigin new ep "<Outcome>" --feature <slug>`, or the existing one.
 3. **Slice** each use case:
    - The main flow first (P1). Then each alternative flow or group of rules (P2, P3).
@@ -31,9 +31,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    - one Gherkin scenario per rule and per error path, tagged `[S2] [BR-004]`
    - `Out of scope`, and `## Assumptions` for anything no source asked for
    - `built_from: [UC-003@2, UX-001@1]`, and `jira:` with the keys of the source notes
-5. **Fill the epic:** the `Stories` table and the `Coverage` table. Every step and flow of every use
+5. **Fill the epic:** `built_from` with every use case its stories cover, the `Stories` table and
+   the `Coverage` table. Every step and flow of every use
    case has a story. No blank rows.
-6. **Get a second reading** from the `spec-reviewer` agent on each story.
+6. **Get a second reading** from the `spec-reviewer` agent on each story. Cannot start the agent → rules section 8.
 7. **Report** the epic, its stories and the open questions. A person reviews with
    `/bigin-ba:approve US-###`.
 
