@@ -75,6 +75,23 @@ Seen in the test, not changed:
   with only proposals could be approved, with a warning. Design and stories were not re-run. Two
   small things this run showed, not fixed: a parked signal has no status of its own, so the AI wrote
   two "not in the first build" rules to hold it; and `A1` names both an assumption and an alternative flow.
+- **Fewer questions, asked once (added 2026-12-11, version 2.1.0).** The team said the plugin asks
+  more questions than they can answer, and asks some twice. Now:
+  - The limit is 5 open questions per feature at one time, over all its files and all owners (it was
+    5 client questions per file). `bigin status` lists a feature that is over under `trim`, and
+    `/bigin-ba:process` moves the least important ones down to proposals or assumptions.
+  - `bigin questions --alike` lists pairs that may ask for the same decision in other words; the
+    skills merge them before a person is asked. The old check only caught nearly identical wording.
+  - `/bigin-ba:answer` offers "only the must-ask ones" and "use the recommended answer for the rest".
+    The recommended answer becomes a working answer, so the question turns into a proposal: the
+    work goes on, and only the stories wait for the client's yes.
+  - `(must)` marks a question about money, law, safety, who may do what, or two sources that
+    contradict. It is never cut by the limit and never gets a default.
+  - `(risk: high)` marks an assumption that is costly if wrong. The review card lists these first,
+    and `/bigin-ba:approve` asks about each one. This is the guard for the three points above:
+    people tend to accept a written default without reading it.
+  - Not tested on a real vault yet. The limit of 5 is a choice, not a measured number. An existing
+    vault will show `trim` lines on its first `bigin status` after the update.
 - **Build pack for an MVP (added 2026-11-23).** `/bigin-ba:handoff <feature>` and `bigin pack` write
   `05-handoff/<feature>/` from the approved use cases and can copy it into the code repository. It is
   not tied to one development plugin: the pack is plain Markdown with a `README.md` that lists the

@@ -20,6 +20,7 @@ needs a person is written down as a question and asked once, at the end.
    | extract | `/bigin-ba:extract` |
    | draft | `/bigin-ba:draft` |
    | apply | `/bigin-ba:draft` — a person answered; write the answers into the text |
+   | trim | the feature asks more than 5 open questions: bring it back under as rules section 5 says — merge the ones that ask for the same decision (`bigin questions --alike --feature <slug>`), then move the least important ones down to proposals or assumptions. Never cut a `(must)` question |
    | answer | nothing now — the questions are asked at the end (step 6) |
    | confirm | nothing now — the work goes on, only the stories wait; asked at the end (step 6) |
    | approve | nothing — name the features; a person runs `/bigin-ba:approve <feature>` |
@@ -38,7 +39,8 @@ needs a person is written down as a question and asked once, at the end.
 
 A short report, before the questions:
 
-- **Done:** steps run, files created or changed, features created as `proposed`
+- **Done:** steps run, files created or changed, features created as `proposed`, and the questions
+  you merged or moved down to a proposal or an assumption while trimming
 - **Waiting on people:** questions by owner, proposals to confirm, and features ready to approve
 - **Next:** the one thing the person should do now — answer the questions, or `/bigin-ba:approve <feature>`
 

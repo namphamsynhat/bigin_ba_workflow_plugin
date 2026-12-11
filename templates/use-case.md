@@ -46,11 +46,13 @@ does, and the main thing that can go wrong. No ids. It must say nothing the deta
 ## Assumptions
 
 <!-- What we will build that no source asked for, with the reason. Confirmed when the file is approved.
-- A1: <statement> — why: <reason> (S3) (owner: client) -->
+- A1: <statement> — why: <reason> (S3) (owner: client)
+Costly to change once built: add "— if wrong: <what must be rebuilt>" and (risk: high). -->
 
 ## Open questions
 
-<!-- - [ ] Q: <one decision?> (owner: client)
+<!-- At most 5 open in the whole feature. Add (must) for money, law, safety, or who may do what.
+     - [ ] Q: <one decision?> (owner: client)
        Options: a) <our pick> (recommended) · b) <another> · c) <another>
        A: -->
 

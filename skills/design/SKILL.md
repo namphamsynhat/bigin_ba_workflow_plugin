@@ -42,4 +42,6 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
 
 - Requirements are read-only here. If the design shows a gap in what the system does, sort it as rules
   section 5 says, on the design, with `(ref: UC-003)` for a question. Do not edit the use case.
+- A design rarely needs a question. Run `bigin questions --feature <slug>` first: do not ask again
+  what is asked, answered or assumed, and keep the feature at 5 open questions or fewer.
 - Keep it plain: layout and behaviour, not brand. No invented colours, logos or copy that sounds final.

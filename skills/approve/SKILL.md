@@ -35,8 +35,12 @@ source at all. For those steps only, show the step rows from the file.
 
 - Say plainly what the card leaves out: the steps that name a source note. Offer the full text
   ("say `full` to read all of it") and show the file when asked. Never push the person past it.
-- Say that approving confirms every assumption on the card. One they reject → change the text, raise
-  `version`, and rewrite the line as `Rejected — …`.
+- **Assumptions that are costly if wrong** are listed first on the card. Ask about each one with
+  AskUserQuestion before the decision in step 4: **Confirm** · **Change it** · **Ask the client
+  first**. "Ask the client first" turns the assumption into a proposal to confirm: the file can
+  still be approved, and its stories wait. Never pass over these as a list.
+- Say that approving confirms every other assumption on the card. One they reject → change the text,
+  raise `version`, and rewrite the line as `Rejected — …`.
 - For a design, give the prototype path to open in a browser.
 - If a review of this id (`type: client-review`) exists in `04-clients/reviews/`, show its verdict
   and blockers.

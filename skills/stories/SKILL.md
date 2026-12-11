@@ -43,5 +43,6 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
 - **Never edit an approved story.** When its use case changed, write a new story that holds only the
   difference, and set its `delta_of:` to the approved story's id.
 - Requirements and design are read-only here. Sort a gap as rules section 5 says, on the story. Do not
-  ask again what the use case or the design already settled or assumed.
+  ask again what the use case or the design already settled or assumed. Run
+  `bigin questions --feature <slug>` first, and keep the feature at 5 open questions or fewer.
 - Never post to Jira. To hand over, the person copies the story text.

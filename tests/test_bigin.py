@@ -317,10 +317,54 @@ class VaultCase(unittest.TestCase):
         out = self.run_ok("assumptions", "--owner", "client")
         self.assertIn("A slot lasts 30 minutes", out)
         self.assertIn("1 assumption(s)", out)
-        self.assertNotIn("open client questions", self.run_ok("check"))
-        many = "".join(f"- [ ] Q: Decision number {i} about slots? (owner: client)\n  A:\n" for i in range(6))
-        self.edit(uc, "## Open questions\n", "## Open questions\n\n" + many)
-        self.assertIn("6 open client questions (at most 5)", self.run_ok("check"))
+        self.edit(uc, "(S1) (owner: client)", "(S1) (owner: client) (risk: high)")
+        self.assertIn("[client, costly if wrong] A slot lasts 30 minutes — why: the old sheet uses 30 (S1)  (UC-001 A1)",
+                      self.run_ok("assumptions"))
+        card = self.run_ok("card", "UC-001")
+        self.assertIn("costly if wrong (1) - decide each one before you approve", card)
+        self.assertNotIn("risk: high", card)
+
+    def test_a_feature_asks_at_most_five_questions_at_one_time(self):
+        feature = self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        other = self.new("uc", "Cancel a booking", "--feature", "slot-booking")
+        topics = ["refund rules", "guest passes", "late arrival", "room size", "waiting list", "opening hours", "trainer leave"]
+        ask = ["- [ ] Q: What happens with {}? (owner: {})\n  A:\n".format(t, o)
+               for t, o in zip(topics, ["client", "team", "dev", "client", "team", "client", "client"])]
+        self.edit(uc, "## Open questions\n", "## Open questions\n\n" + "".join(ask[:3]))
+        self.edit(other, "## Open questions\n", "## Open questions\n\n" + "".join(ask[3:5]))
+        self.assertNotIn("open questions in", self.run_ok("check"))  # five, over three owners and two files
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["trim"], [])
+        self.edit(feature, "## Open questions\n", "## Open questions\n\n" + ask[5])
+        self.assertIn("features/slot-booking.md: 6 open questions in this feature (at most 5", self.run_ok("check"))
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["trim"], ["slot-booking: 6 open questions, at most 5"])
+        # a proposal is not counted: turning a question into one brings the feature back under
+        self.edit(feature, "(owner: client)\n", "(owner: client) (confirm)\n")
+        self.assertNotIn("open questions in", self.run_ok("check"))
+        # must-ask questions are never cut: six of them are allowed, a seventh ordinary one is not
+        self.edit(feature, "(owner: client) (confirm)\n", "(owner: client) (must)\n")
+        for path in (uc, other):
+            path.write_text(path.read_text().replace(")\n  A:\n", ") (must)\n  A:\n"))
+        self.assertNotIn("open questions in", self.run_ok("check"))
+        self.edit(uc, "## Open questions\n", "## Open questions\n\n" + ask[6])
+        self.assertIn("7 open questions in this feature (at most 5 at one time; 6 marked must)", self.run_ok("check"))
+        listed = self.run_ok("questions")
+        self.assertIn("[client, must] What happens with refund rules?  (UC-001", listed)
+        self.assertLess(listed.index("opening hours"), listed.index("trainer leave"))  # must-ask first
+
+    def test_questions_in_other_words_are_offered_as_candidates(self):
+        self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        ux = self.new("ux", "Slot Booking", "--feature", "slot-booking")
+        self.edit(uc, "## Open questions\n", "## Open questions\n\n- [ ] Q: Can a member cancel a booked slot "
+                  "after the session has started? (owner: client)\n  A:\n- [ ] Q: Which time zone do slots use? (owner: client)\n  A:\n")
+        self.edit(ux, "## Open questions\n", "## Open questions\n\n- [ ] Q: Is cancelling a booked slot still "
+                  "possible once the session started, for a member? (owner: client)\n  A:\n")
+        self.assertNotIn("same question", self.run_ok("check"))  # too different for the exact check
+        out = self.run_ok("questions", "--alike")
+        self.assertIn("1 pair(s)", out)
+        self.assertIn("after the session has started?  (UC-001, open)", out)
+        self.assertNotIn("time zone", out)
 
     def test_raw_text_is_not_checked(self):
         note = self.new("int", "Pasted note")

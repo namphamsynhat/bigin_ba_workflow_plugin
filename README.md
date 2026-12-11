@@ -72,7 +72,9 @@ INDEX.md                  generated: everything that exists, and what is waiting
   `bigin questions --owner client` lists what to send.
 - **One question, one place.** A question about one use case sits in that use case. A question about
   several sits on the feature page and names them, so one answer there frees them all.
-- **Few questions, visible assumptions.** Only a real decision becomes a question, at most 5 per file.
+- **Few questions, visible assumptions.** Only a real decision becomes a question, at most 5 open
+  per feature at one time, and each decision is asked once. When you cannot answer them all, choose
+  "use the recommended answer for the rest" and the work goes on; the client confirms later.
   A detail with a sensible default is written as an assumption, with its reason, and you confirm the
   list when you approve. `bigin assumptions --owner client` prints the list to send.
 - **The work never waits for a yes.** A default that changes how the client works is a proposal:

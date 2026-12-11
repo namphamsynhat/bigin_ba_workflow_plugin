@@ -34,7 +34,9 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
 
 4. **Write** in the style of rules section 6. Write the `## Summary` last, from the finished details. Fill the `Source` column of every step. Add each note id
    to `sources:`. When a fact is missing, sort the gap as rules section 5 says: park it, assume it,
-   propose it, or ask. Most gaps are assumptions. Give each open question its `Options:` line. Never leave a step empty because an answer is
+   propose it, or ask. Most gaps are assumptions. The feature may hold at most 5 open questions at one
+   time, over all its files: check `bigin questions --feature <slug>` before you add one, and do not
+   ask again what is already asked, answered or assumed there. Give each open question its `Options:` line. Never leave a step empty because an answer is
    missing when a proposal can fill it. A question goes in one file only: on the use case when it is
    about that use case, on the feature page with `(ref: UC-003, UC-007)` when it is about several.
 5. **Changing an existing file:** raise `version`, add a Changelog line with the source, and set an
@@ -46,6 +48,8 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    case covers, a step with no failure path, a rule no step applies. Sort each as rules section 5
    says; one that must be asked goes on the feature page. Then run `bigin check` and clear every `same question` warning: the
    warning names the file that keeps the question; close the other copy with `A: see <id> (applied)`.
+   Run `bigin questions --alike --feature <slug>` and merge the pairs that ask for the same decision.
+   If `bigin status <slug>` has a `trim` line, bring the feature back under 5 as rules section 5 says.
 8. **Get a second reading.** Give each new or changed use case to the `spec-reviewer` agent. Fix what it
    finds, or sort the finding as rules section 5 says. Cannot start the agent → rules section 8.
 9. **Report** briefly. Do not paste file content: the person reviews with the card.

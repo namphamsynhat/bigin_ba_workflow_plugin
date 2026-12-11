@@ -58,7 +58,10 @@ OWNER_RE = re.compile(r"\(owner:\s*([a-z]+)\)", re.I)
 REF_RE = re.compile(r"\(ref:\s*([^)]*)\)")
 ASSUME_RE = re.compile(r"^- (A\d+):\s*(.+)$")
 CONFIRM_RE = re.compile(r"\(confirm\)")
-MAX_CLIENT_QUESTIONS = 5
+MUST_RE = re.compile(r"\(must\)")  # a question only its owner may settle: never given a working answer in bulk
+RISK_RE = re.compile(r"\s*\(risk:\s*high\)", re.I)  # an assumption that is costly to change once built
+MAX_CLIENT_QUESTIONS = 5  # proposals to confirm, per file
+MAX_FEATURE_QUESTIONS = 5  # open questions at one time, per feature, whoever owns them
 APPLIED_RE = re.compile(r"\(applied\b[^)]*\)")
 SEE_RE = re.compile(r"see\s+([\w-]+)", re.I)  # "A: see UC-003 (applied)": the question is kept in that file
 RAW_RE = re.compile(r"^## Raw\s*$.*?(?=^## Signals\s*$(?![\s\S]*^## Signals\s*$))", re.M | re.S)
@@ -210,7 +213,9 @@ class Doc:
             out.append({"state": state, "owner": owner.group(1).lower() if owner else "",
                         "see": see.group(1) if see else "",
                         "confirm": bool(CONFIRM_RE.search(text)), "options": options,
-                        "text": CONFIRM_RE.sub("", REF_RE.sub("", OWNER_RE.sub("", text))).strip(),
+                        "must": bool(MUST_RE.search(text)),
+                        "text": re.sub(r"\s{2,}", " ", MUST_RE.sub("", CONFIRM_RE.sub("", REF_RE.sub(
+                            "", OWNER_RE.sub("", text))))).strip(),
                         "refs": sorted({x.group(0) for x in ID_RE.finditer(ref.group(1))} if ref else ()),
                         "doc": self})
         return out
@@ -369,6 +374,52 @@ def alike(docs):
     return out
 
 
+COMMON = frozenset("""the and for are was were has have had not but with from that this these those what which
+who whom when where why how can could may might must shall should will would does did done its their there here
+than then also only any all each every some more most other into onto over under about after before between
+they them you your our ours use used using need needs want wants one two yes per via still plan right because
+allowed allow system user users""".split())
+
+
+def home(doc):
+    """The feature a file's questions count against. A file with no feature counts alone."""
+    return doc.id if doc.type == "feature" else (doc.feature or doc.rel)
+
+
+def may_repeat(docs):
+    """Pairs of questions in one feature that may ask for the same decision in other words, and that the
+    exact check (alike) does not catch. A reader decides: these are candidates, not findings."""
+    groups, exact = {}, {(id(a), id(b)) for a, b in alike(docs)}
+    for d in docs:
+        if d.type == "intake" or d.status in ("removed", "withdrawn", "dropped"):
+            continue
+        for q in d.questions():
+            if not q["see"]:  # a pointer is already settled as a copy
+                groups.setdefault(home(d), []).append((q, words(q["text"]) - COMMON))
+    out = []
+    for qs in groups.values():
+        for i, (a, wa) in enumerate(qs):
+            for b, wb in qs[i + 1:]:
+                if "open" not in (a["state"], b["state"]) or (id(a), id(b)) in exact or (id(b), id(a)) in exact:
+                    continue
+                both = wa & wb
+                if len(both) >= 3 and len(both) / len(wa | wb) >= 0.4:
+                    out.append((a, b))
+    return out
+
+
+def over_budget(docs):
+    """{feature: (open questions, of which must-ask)} for each feature that asks more than its budget.
+    Must-ask questions are never cut, so a feature is over only by the others."""
+    count = {}
+    for q in pending(docs):
+        if q["state"] == "open" and not q["confirm"] and q["doc"].type != "intake":
+            n = count.setdefault(home(q["doc"]), [0, 0])
+            n[0] += 1
+            n[1] += q["must"]
+    return {slug: (n, must) for slug, (n, must) in count.items() if n > max(MAX_FEATURE_QUESTIONS, must)}
+
+
 # ---------- checks ----------
 
 def replaced(doc, ids):
@@ -400,11 +451,7 @@ def check_doc(doc, ids, features):
         for ref in q["refs"]:
             if ref not in ids:
                 err.append(f"question names {ref} in (ref: ...), which does not exist")
-    mine = [q for q in questions if q["state"] == "open" and q["owner"] == "client"]
-    asked, proposed = sum(1 for q in mine if not q["confirm"]), sum(1 for q in mine if q["confirm"])
-    if asked > MAX_CLIENT_QUESTIONS and doc.type != "intake":
-        warn.append(f"{asked} open client questions (at most {MAX_CLIENT_QUESTIONS}): keep the ones that "
-                    "change what gets built, and turn the rest into proposals to confirm or assumptions")
+    proposed = sum(1 for q in questions if q["state"] == "open" and q["owner"] == "client" and q["confirm"])
     if proposed > MAX_CLIENT_QUESTIONS:
         warn.append(f"{proposed} proposals to confirm (at most {MAX_CLIENT_QUESTIONS}): keep the ones that "
                     "change how people work, and turn the rest into assumptions")
@@ -514,6 +561,15 @@ def check_all(docs):
                 results[doc.rel][1].append(
                     f"closed with 'see {q['see']}', but {q['see']} does not hold this question, so nobody "
                     f"is asked. Ask it in one file: {q['text'][:60]}")
+    for slug, (n, must) in sorted(over_budget(docs).items()):
+        page = ids.get(slug) if slug in features else None
+        files = [d for d in docs if home(d) == slug and d.type != "intake"]
+        target = page or next((d for d in files if d.open_questions()), files[0])
+        results[target.rel][1].append(
+            f"{n} open questions in {'this feature' if page or target.feature else 'this file'} (at most "
+            f"{MAX_FEATURE_QUESTIONS} at one time" + (f"; {must} marked must" if must else "")
+            + "): keep the ones marked (must) and the ones that change the most, and turn the rest into "
+              "proposals to confirm or assumptions (rules section 5)")
     for rel in SKIPPED:
         results[rel] = (["the frontmatter has no known 'type', so the file is not read. Fix its first lines"], [])
     return results
@@ -576,6 +632,10 @@ def waiting(docs, vault=None):
             answered[q["doc"].id] = answered.get(q["doc"].id, 0) + 1
     steps.append(("apply — answers not written into the text yet",
                   [f"{doc_id}: {n} answer(s)" for doc_id, n in sorted(answered.items())]))
+
+    steps.append(("trim — more open questions than a person can answer (rules section 5)",
+                  [f"{slug}: {n} open questions, at most {max(MAX_FEATURE_QUESTIONS, must)}"
+                   for slug, (n, must) in sorted(over_budget(live).items())]))
 
     asks = {}
     for q in todo:
@@ -899,7 +959,15 @@ def cmd_questions(args):
     docs = load(vault)
     scope = {args.feature} | {d.id for d in docs if d.feature == args.feature or (
         d.type == "intake" and any(row["feature"] == args.feature for row in d.signals()))}
-    for q in pending(docs):
+    if args.alike:
+        pairs = [(a, b) for a, b in may_repeat(docs)
+                 if not args.feature or scope & {a["doc"].id, b["doc"].id}]
+        for a, b in pairs:
+            print(f"- {a['text']}  ({a['doc'].id}, {a['state']})\n  {b['text']}  ({b['doc'].id}, {b['state']})")
+        print(f"\n{len(pairs)} pair(s) that may ask for the same decision. Read each: same decision -> keep one "
+              "(rules section 5); different -> leave both")
+        return
+    for q in sorted(pending(docs), key=lambda q: not q["must"]):  # must-ask first; the rest in file order
         doc = q["doc"]
         if args.feature and not scope & {doc.id, *q["refs"]}:
             continue
@@ -908,7 +976,7 @@ def cmd_questions(args):
         if args.kind and (args.kind == "confirm") != q["confirm"]:
             continue
         count += 1
-        tag = (q["owner"] or "no owner") + (", confirm" if q["confirm"] else "")
+        tag = (q["owner"] or "no owner") + (", must" if q["must"] else "") + (", confirm" if q["confirm"] else "")
         if q["state"] == "answered":
             tag += ", answered - not applied yet"
         holds = f"  holds: {', '.join(q['refs'])}" if q["refs"] else ""
@@ -928,11 +996,12 @@ def cmd_assumptions(args):
             continue
         if args.feature and doc.id not in scope:
             continue
-        for number, owner, text in doc.assumptions():
+        for number, owner, text in sorted(doc.assumptions(), key=lambda a: not RISK_RE.search(a[2])):
             if args.owner and owner != args.owner:
                 continue
             count += 1
-            print(f"- [{owner or 'no owner'}] {text}  ({doc.id} {number})")
+            tag = (owner or "no owner") + (", costly if wrong" if RISK_RE.search(text) else "")
+            print(f"- [{tag}] {RISK_RE.sub('', text)}  ({doc.id} {number})")
     print(f"\n{count} assumption(s) not confirmed yet")
 
 
@@ -999,6 +1068,9 @@ def cmd_approve(args):
             continue
         what = "open question" if q["state"] == "open" else "answer not applied to the text yet"
         errors.append(f"{what}{where}: {q['text'][:70]}")
+    risky = [n for n, _, text in doc.assumptions() if RISK_RE.search(text)]
+    if risky:
+        warnings.append(f"this approval confirms {len(risky)} assumption(s) that are costly if wrong: {', '.join(risky)}")
     if final and not doc.meta.get("built_from"):
         errors.append("built_from is empty: name the use cases it was built from")
     for item in (doc.meta.get("built_from", []) if final else []):
@@ -1057,7 +1129,8 @@ def card_lines(doc, docs):
 
     def ask(q):
         where = "" if q["doc"] is doc else f" (in {q['doc'].id})"
-        return [f"  - [{q['owner'] or 'no owner'}] {q['text']}{where}"] + ([f"      options: {q['options']}"] if q["options"] else [])
+        tag = (q["owner"] or "no owner") + (", must" if q["must"] else "")
+        return [f"  - [{tag}] {q['text']}{where}"] + ([f"      options: {q['options']}"] if q["options"] else [])
 
     if asks:
         out += [f"Open questions ({len(asks)}) - these stop approval"] + [l for q in asks for l in ask(q)] + [""]
@@ -1066,9 +1139,17 @@ def card_lines(doc, docs):
                + [l for q in answered for l in ask(q)] + [""]
     if proposals:
         out += [f"Proposals the client has not confirmed ({len(proposals)})"] + [l for q in proposals for l in ask(q)] + [""]
-    if assumed:
-        out += [f"Assumptions ({len(assumed)}) - approving confirms them"] \
-               + [f"  - {n} [{owner or 'no owner'}] {text}" for n, owner, text in assumed] + [""]
+    risky = [a for a in assumed if RISK_RE.search(a[2])]
+
+    def line(a):
+        return f"  - {a[0]} [{a[1] or 'no owner'}] {RISK_RE.sub('', a[2])}"
+
+    if risky:
+        out += [f"Assumptions that are costly if wrong ({len(risky)}) - decide each one before you approve"] \
+               + [line(a) for a in risky] + [""]
+    if len(assumed) > len(risky):
+        out += [f"{'Other assumptions' if risky else 'Assumptions'} ({len(assumed) - len(risky)}) - approving confirms them"] \
+               + [line(a) for a in assumed if a not in risky] + [""]
     steps = doc.steps()
     if steps:
         partly = [s for s, src in steps if ID_RE.search(src) and re.search(r"assumed|proposed", src)]
@@ -1111,7 +1192,7 @@ def cmd_card(args):
     print(f"\nThe full text is about {total} words. To decide: {sum(1 for q in seen if not q['confirm'])} "
           f"open question(s), {sum(1 for q in seen if q['confirm'])} proposal(s).")
     for q in seen:
-        tag = (q["owner"] or "no owner") + (", confirm" if q["confirm"] else "")
+        tag = (q["owner"] or "no owner") + (", must" if q["must"] else "") + (", confirm" if q["confirm"] else "")
         print(f"- [{tag}] {q['text']} ({q['doc'].id})" + (f"\n    options: {q['options']}" if q["options"] else ""))
 
 
@@ -1408,7 +1489,8 @@ def cmd_pack(args):
     for d in used:
         for number, owner, text in d.assumptions():
             count += 1
-            lines.append(f"- {d.id} {number} [{owner or 'no owner'}]: {text}")
+            lines.append(f"- {d.id} {number} [{owner or 'no owner'}]: {RISK_RE.sub('', text)}"
+                         + (" (costly if wrong)" if RISK_RE.search(text) else ""))
     lines += ([] if count else ["None."]) + ["", "## Not in this pack", ""] + [f"- {x}" for x in left or ["Nothing was left out."]]
     files["open-items.md"] = ("proposals not confirmed, assumptions, and what was left out", "\n".join(lines) + "\n")
     for d in designs:
@@ -1524,6 +1606,8 @@ def main():
     s.add_argument("--owner", choices=sorted(OWNERS))
     s.add_argument("--feature", help="feature slug or artifact id")
     s.add_argument("--kind", choices=["ask", "confirm"], help="ask: open questions; confirm: our proposals")
+    s.add_argument("--alike", action="store_true",
+                   help="list pairs of questions in one feature that may ask for the same decision")
     s.set_defaults(fn=cmd_questions)
 
     s = sub.add_parser("assumptions", help="list assumptions a person has not confirmed yet")

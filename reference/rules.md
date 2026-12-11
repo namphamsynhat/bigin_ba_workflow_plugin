@@ -119,8 +119,15 @@ stand still for the client: we assume, show the requirement and the prototype, a
 | A good default exists, but it changes how the client's people work, or changing it later is costly | **Propose it:** write the default into the text and add a proposal to confirm. |
 | The answer changes what gets built or tested, there is no safe default, and a wrong guess is costly | **Ask:** an open question. |
 
-Only the last two rows go to the client. Always ask when two sources contradict each other, or when
-the gap is about money, law, safety or who may do what.
+Only the last two rows go to the client.
+
+**Before you ask, name what the answer changes.** Say which step, rule or screen is different under
+each option. If you cannot, it is not a question: assume it. And ask only what the owner can answer:
+the client knows their business and their people, not our data model or our screens.
+
+**Must-ask.** Always ask when two sources contradict each other, or when the gap is about money, law,
+safety or who may do what. Mark these questions `(must)`. Nobody settles a must-ask question with a
+default: not you, and not a person in a hurry.
 
 | | Assumption | Proposal to confirm | Open question |
 |---|---|---|---|
@@ -133,21 +140,38 @@ So an unanswered proposal never stops the requirement, the design or the prototy
 stories, because they are the final hand-off. A build pack for an MVP may go out with proposals: it
 lists them as parts that may change.
 
-**At most 5 open questions and 5 proposals per file.** If you have more, keep the ones that matter
-most and move the rest one level down. If a gap can be neither proposed nor assumed and you already
-have 5 questions, the source is too thin to draft: say so in your report.
+**At most 5 open questions per feature at one time**, over all its files and all owners. People
+cannot answer more, and what they cannot answer stops the work. `bigin status` lists a feature that
+is over under `trim`. To get back under:
+
+1. Keep every `(must)` question. They are never cut, even when there are more than 5.
+2. Of the others, keep the ones whose answer changes the most steps, rules or screens, and where our
+   best guess is least sure.
+3. Move each of the rest one level down: a proposal to confirm when it changes how the client's
+   people work, an assumption marked `(risk: high)` when it is costly to change later, a plain
+   assumption otherwise. Write the default into the text either way.
+
+**At most 5 proposals per file.** Move the rest down to assumptions the same way.
+
+If a gap can be neither proposed nor assumed and the feature already has 5 questions, the source is
+too thin to draft: say so in your report.
 
 ### Assumptions
 
 ```
 - A1: <what we will build, as a plain statement> — why: <the reason for this default> (S3) (owner: client)
+- A2: <statement> — why: <reason> — if wrong: <what must be rebuilt> (S5) (owner: client) (risk: high)
 ```
 
 - Numbers are permanent. The step it shapes has `assumed A1` in its `Source` column.
+- **`(risk: high)`** marks an assumption that is costly if wrong: it changes what a step does, a
+  rule, the data we keep, or who may do something. Say what must be rebuilt in `if wrong:`. The
+  review card lists these first, and the person decides each one before they approve. A question
+  that was moved down to an assumption to keep the feature under 5 is nearly always one of these.
 - **Owner** is who can overrule it: `client` or `team`.
 - An assumption does not stop the work. The person confirms the whole list when they approve the
-  file. `bigin assumptions --owner client` prints the list to send: "we will build it this way unless
-  you tell us otherwise."
+  file. `bigin assumptions --owner client` prints the list to send, the costly ones first: "we will
+  build it this way unless you tell us otherwise by <date>." Always give the date.
 - Rejected by a person → change the text, raise `version`, and rewrite the line as
   `- A1: Rejected — <what they said, who, when>`.
 
@@ -159,6 +183,9 @@ One format everywhere, under `## Open questions`:
 - [ ] Q: <how it works today> <what the request changes> <one decision to make?> (owner: client)
   Options: a) <our pick> (recommended) · b) <another choice> · c) <another choice>
   A:
+- [ ] Q: <a decision about money, law, safety or who may do what?> (owner: client) (must)
+  Options: a) <our pick> (recommended) · b) <another choice>
+  A:
 - [ ] Q: We plan to <what we will build>, because <reason>. Is that right? (owner: client) (confirm)
   A:
 ```
@@ -168,6 +195,9 @@ One format everywhere, under `## Open questions`:
 - A person on our team may turn an open question into a proposal by giving a working answer ("build
   it with X for now"). Write that into the text, reword the question as a proposal and add `(confirm)`.
   Never do this yourself.
+- The person may also give one working answer for many questions at once: "use the recommended
+  answer for the rest" (`/bigin-ba:answer`). It applies only to questions that have a recommended
+  option and are not `(must)`. Record who chose it and when, on every question it settled.
 
 - **Owner** is `client` (a business decision), `team` (our own call) or `dev` (only the build can tell).
 - **One question, one decision.** Yes/no, or a short list of choices.
@@ -210,8 +240,14 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
   assumption. Ask again only when the answer contradicts a source.
 - Designs and stories do not ask again what a use case already settled or assumed.
 - Settled questions stay in the file: they are the decision record.
-- Before you write a question, run `bigin questions --feature <slug>`. If it is already asked, add the
-  new id to its `ref` instead. `bigin check` warns when two files ask the same thing.
+- **Ask once.** Before you write a question, run `bigin questions --feature <slug>` and read the
+  feature's assumptions (`bigin assumptions --feature <slug>`). If the same decision is already
+  asked, in any words, add the new id to its `ref` instead. If it is already answered or assumed,
+  use that.
+- `bigin check` warns when two files ask the same thing in nearly the same words.
+  `bigin questions --alike` lists pairs that may ask for the same decision in other words. Read each
+  pair. Same decision → keep the one on the feature page (or in the lowest id), add the other file's
+  id to its `ref`, and close the copy with `A: see <id> (applied)`. Different decisions → leave both.
 
 ## 6. Writing style
 
@@ -237,8 +273,9 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin new int "<Title>" --file <path>` | creates a note and copies the source file in, word for word |
 | `bigin attach INT-### <path>` | adds a source file to an existing note as a new block |
 | `bigin signal INT-### <n> [<n> …] [--status s] [--lands "UC-003 S2"] [--feature slug]` | changes signal rows, several at once when they get the same values |
-| `bigin questions [--owner client] [--kind ask or confirm] [--feature slug or id]` | lists questions and proposals not settled yet, and what each holds |
-| `bigin assumptions [--owner client] [--feature slug or id]` | lists the assumptions a person has not confirmed yet |
+| `bigin questions [--owner client] [--kind ask or confirm] [--feature slug or id]` | lists questions and proposals not settled yet, must-ask first, and what each holds |
+| `bigin questions --alike [--feature slug or id]` | lists pairs of questions in one feature that may ask for the same decision |
+| `bigin assumptions [--owner client] [--feature slug or id]` | lists the assumptions a person has not confirmed yet, the costly ones first |
 | `bigin card <id or feature>` | the review card: summary, changes, questions, assumptions — only what a person must read |
 | `bigin trace <id or feature>` | what it uses and what uses it |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
