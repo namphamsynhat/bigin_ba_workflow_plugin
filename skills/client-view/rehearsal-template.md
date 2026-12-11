@@ -16,7 +16,7 @@ date:
 
 ## Objections they raised
 
-| # | Objection | Why (principle or quote, with source) | How we answered | Good enough? |
+| # | Objection | Why (principle or position, with source) | How we answered | Good enough? |
 |---|-----------|---------------------------------------|-----------------|--------------|
 
 ## Questions we could not answer

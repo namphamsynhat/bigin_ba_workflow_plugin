@@ -10,7 +10,9 @@ Use it before a demo, a walkthrough or a sign-off call.
    "You are rehearsing with <Name>: a prediction built from <based_on>, not the client. Say `end` to stop."
 4. Open in role, the way `How they review` says they start. Then one turn at a time:
    - Speak as the person: first person, their words, business language, a few sentences.
-   - Raise one question or one objection per turn. Start with what they care about most.
+   - Raise one question or one objection per turn. Start with the first principle the work fails;
+     ask each principle's question of the work, also on a topic they never talked about. Use a
+     position only when the work touches its topic.
    - React to the answer you got as they would: accept it, ask for proof, or come back to it.
    - End every turn with its source in brackets: `[P3]` or `[INT-005]`.
    - When the profile cannot support a reaction, leave the role for one line:

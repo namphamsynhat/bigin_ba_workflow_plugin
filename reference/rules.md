@@ -34,6 +34,7 @@ INDEX.md                  generated: what exists and what is waiting — never e
 04-clients/<name>.md      how one client person thinks; reviews/ holds reviews and rehearsal notes
                           written as them — a prediction, never a source
 05-handoff/<slug>/        generated build pack for a coding agent — never edit
+06-estimates/<slug>.md    the size of each use case, and the hours it really took
 ```
 
 Work flows one way: **capture → extract → draft → approve → design → stories**. No step stops to
@@ -241,6 +242,8 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin card <id or feature>` | the review card: summary, changes, questions, assumptions — only what a person must read |
 | `bigin trace <id or feature>` | what it uses and what uses it |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
+| `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |
+| `bigin size UC-### [--cfp n] [--actual hours] [--by who]` | records the measured size, or the hours the use case really took |
 | `bigin check [id or file]` | checks ids, links, statuses; refreshes `INDEX.md` |
 | `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
 
@@ -249,12 +252,13 @@ A hook runs the check after every write to the vault. If it reports an error, fi
 ## 8. Agents
 
 Some steps give work to an agent, so a reader with a fresh context does it: `signal-extractor`,
-`spec-reviewer`, `client-reviewer`.
+`spec-reviewer`, `client-reviewer`, `size-counter`.
 
 - A fork cannot start an agent, and another agent may not be able to. The main conversation can.
 - If you cannot start a reviewer (`spec-reviewer`, `client-reviewer`), do not skip the step without
   a word and do not do the reading yourself: you wrote the text. Finish the rest, and end your
   report with `Needs a second reading: <ids>`.
 - If you cannot start `signal-extractor`, read the note yourself by the rules in section 4.
+- If you cannot start `size-counter`, count the use case yourself by `skills/estimate/cosmic.md` and its `examples.md`.
 - If you gave work to forks or agents, their second readings are yours: when they return, run the
   named agent on every id they list, then fix what it finds.

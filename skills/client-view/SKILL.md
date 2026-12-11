@@ -1,7 +1,7 @@
 ---
 name: client-view
-description: Builds a sourced profile of one client person from everything they said in the vault - what they want, how they decide, what they pushed back on, the words they use - then reviews a use case, rule, design, prototype or story as that person would, or plays that person so the team can rehearse a meeting. Use for "build the client view for Anna", "review UC-012 as Anna", "rehearse the demo with Anna", "what would the client think of this", or before sending work to the client.
-argument-hint: "build <person> | review <id, feature or prototype path> as <person> | rehearse <id, feature or prototype path> as <person>"
+description: Builds a sourced profile of one client person from everything they said in the vault - what they want, the few questions they ask of any work, where they stand on each topic, the words they use - then reviews a use case, rule, design, prototype or story as that person would, or plays that person so the team can rehearse a meeting. Use for "build the client view for Anna", "review UC-012 as Anna", "rehearse the demo with Anna", "what would the client think of this", or before sending work to the client.
+argument-hint: "build <person> | rebuild <person> | review <id, feature or prototype path> as <person> | rehearse <id, feature or prototype path> as <person>"
 ---
 
 # Client view
@@ -37,52 +37,24 @@ client contacts and ask. One profile per person: `04-clients/<name>.md`.
    - what they pass to someone else, and to whom ("finance decides that", "I need to ask my manager")
 
    Steps 3 and 4 collect evidence. Keep that list in your working notes. It is not the profile.
-5. Write the profile as [The profile](#the-profile) says: what we now know about the person, not a
-   list of what they said.
-6. When they changed their mind, keep both views with dates under `Changes of mind`.
-7. What the notes do not show goes under `Unknowns`. Never invent an opinion.
-8. Set `read_through` to the newest note read and `based_on` to the evidence behind the profile
+5. Sort the evidence in two:
+   - **What they decided about one thing** — a feature, a partner, a screen, an amount. That is a
+     position. It is true for that topic only.
+   - **Why they decided it** — the reason they gave, or the one their behaviour shows. Group the
+     reasons, not the topics. A reason that shows on two or more different topics is a principle.
+6. Write each principle as [profile.md](profile.md) says, and test it.
+7. Write the rest of the profile as [profile.md](profile.md) says: what we now know about the
+   person, not a list of what they said.
+8. What the notes do not show goes under `Unknowns`. Never invent an opinion.
+9. Set `read_through` to the newest note read and `based_on` to the evidence behind the profile
    ("3 meetings, 4 emails"). Add one Changelog line: the notes read and what changed in our view of
    the person.
-9. Report in the chat: notes read, principles added or changed, how strong the evidence is
-   ("3 meetings, 4 emails — little on design"), and any problem with a source.
+10. Report in the chat: notes read, principles added or changed, positions added or changed, how
+    strong the evidence is ("3 meetings, 4 emails — little on design"), and any problem with a source.
 
-## The profile
-
-The profile is finished knowledge. A teammate who reads only this file must know how to deal with the
-person. The transcripts hold the evidence; the profile holds what we concluded from it.
-
-| Section | Holds |
-|---------|-------|
-| In short | At most 120 words, no ids: who they are, what they want, how they decide, and what to do when we show them work. Rewrite it at every refresh. |
-| Who they are | Role, what they are responsible for, what they sign off. Then what they do not decide, and who does: `Hands to <role or name>: <topic>`. |
-| What they want | The business results they are after, not features. |
-| What they care about most | Topics they raise by themselves or come back to, strongest first. One line each: the topic, and what they want from it. |
-| How they decide | The pattern behind several remarks, strongest first. Never one requirement repeated. Each row says what the team must do because of it, and gives the one quote that shows it best. |
-| What they pushed back on | What they rejected or corrected, and the reason they gave. |
-| How they review | What they look at first, the questions they ask, what makes them confident. |
-| Their words | Their own term, and what they mean by it. Words that are not theirs. |
-| Changes of mind | `<date> — earlier view → newer view`. The newer view is the current one. |
-| Unknowns | What we cannot tell yet, written as what we would ask them. |
-
-Writing it:
-
-- **Conclude.** Each line is one conclusion in our words that a teammate can act on. Do not retell
-  the meeting, and do not list remarks one by one.
-- **Quote only where their exact words matter:** one quote per principle, their terms, and a rejection.
-- **Source every line, shortly.** End the line with the notes behind it: `(INT-001, INT-005)`. Give the
-  exact place only after a quote: `(INT-005 SRC-1 [18:17:48])`. Never a list of timestamps.
-- **Mark only the weak lines.** No mark means they said it. `(inferred)` means we read it from their
-  behaviour or from someone else's account. `(said once, not firm)` means exactly that.
-- **One fact, one line, one section.** At a refresh, rewrite the line a new note changes and add the
-  note to its source. Do not add a second line beside it.
-- **Keep it short.** At most 8 lines in a section and 10 principles. When a stronger line comes in,
-  the weakest goes out.
-- **Principles keep their number.** Reviews cite them. A principle that no longer holds reads
-  `Dropped — <reason>`.
-- **Leave out the working notes:** how often something was said, how the notes were read, defects in a
-  source (missing lines, a bad recording), and notes that held nothing of theirs. Those go in the report.
-- **No comments or placeholders** stay in the file.
+`rebuild <person>` reads every note again, not only the new ones, and writes the profile from the
+start. Use it when the profile has no `How they think` section, or when the principles read like a
+list of requirements. Keep the numbers of principles that stay.
 
 ## Review as the person
 
@@ -97,8 +69,8 @@ Writing it:
    chat.
 4. Show in the chat: the verdict, the top issues with their reason, and the number of "I would ask" points.
 
-The review rules live in the agent: every issue names a principle or a quote, and what the profile
-cannot support becomes a question.
+The review rules live in the agent: it asks every principle of the work, uses a position only where
+the work touches its topic, and turns what the profile cannot support into a question.
 
 ## Rehearse with the person
 

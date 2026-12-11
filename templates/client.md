@@ -16,14 +16,19 @@ updated: {{date}}
 
 ## What they want
 
-## What they care about most
+## How they think
 
-## How they decide
+| # | They ask of any work | What wins | What it means for our work | In their words | Seen in |
+|---|----------------------|-----------|----------------------------|----------------|---------|
 
-| # | Principle | What it means for our work | In their words |
-|---|-----------|----------------------------|----------------|
+## When principles pull apart
 
-## What they pushed back on
+## What changes their mind
+
+## Positions on record
+
+| Topic | Where they stand | Since | Was | Principle | Source |
+|-------|------------------|-------|-----|-----------|--------|
 
 ## How they review
 
@@ -31,8 +36,6 @@ updated: {{date}}
 
 | They say | They mean |
 |----------|-----------|
-
-## Changes of mind
 
 ## Unknowns
 

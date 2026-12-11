@@ -1,5 +1,6 @@
 """Tests for bin/bigin. Run: python3 -m unittest discover tests"""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,8 +21,9 @@ class VaultCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_cmd(self, *args, stdin=None):
+        env = {**os.environ, "BIGIN_ESTIMATE": str(self.vault / "no-rate.md"), **getattr(self, "env", {})}
         return subprocess.run([sys.executable, str(BIGIN), *args], cwd=self.vault,
-                              input=stdin, capture_output=True, text=True)
+                              input=stdin, capture_output=True, text=True, env=env)
 
     def run_ok(self, *args):
         result = self.run_cmd(*args)
@@ -501,6 +503,76 @@ class VaultCase(unittest.TestCase):
             result = subprocess.run([sys.executable, str(BIGIN), "hook"], cwd=other, capture_output=True, text=True,
                                     input=json.dumps({"tool_input": {"file_path": str(target)}, "cwd": other}))
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def sized_vault(self):
+        self.new("feature", "Slot Booking")
+        self.note = self.new("int", "Kickoff")
+        self.add_signal(self.note, '| 1 | requirement | Book | SRC-1: "book" | slot-booking | new | |')
+        self.draft = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(self.draft, "| S1 | | | |",
+                  "| S1 | picks a day | shows slots | INT-001 #1 |\n"
+                  "| S2 | picks a slot | books it | INT-001 #1 |\n"
+                  "| S3 | prints | Dropped — not needed | INT-001 #1 |")
+        self.edit(self.draft, "## Rules", "### A1 — no slot (from S1)\n\n"
+                  "| Step | Actor does | System does | Source |\n|---|---|---|---|\n"
+                  "| A1.1 | waits | says none | INT-001 #1 |\n\n## Rules")
+        self.edit(self.draft, "## Open questions\n", "## Open questions\n\n- [ ] Q: How many days ahead? (owner: client)\n  A:\n")
+
+    def size(self, *args):
+        return json.loads(self.run_ok("size", *args, "--json"))[0]
+
+    def test_a_draft_use_case_is_sized_and_kept_apart(self):
+        self.sized_vault()
+        size = self.size("slot-booking")
+        row = size["use_cases"][0]
+        self.assertEqual((row["status"], row["steps"], row["flows"], row["questions"]), ("draft", 3, 2, 1))
+        self.assertEqual(size["totals"]["not approved"]["steps"], 3)
+        self.assertEqual(size["totals"]["approved"]["use_cases"], 0)
+        self.assertIn("not agreed yet", self.run_ok("size", "slot-booking"))
+
+    def test_the_sheet_keeps_what_was_recorded(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "9")
+        sheet = self.vault / "06-estimates" / "slot-booking.md"
+        self.edit(sheet, "<!-- One block", "### UC-001@1 — 9 CFP\n\n<!-- One block")
+        self.run_ok("size", "UC-001", "--actual", "12", "--by", "agent")
+        self.run_ok("size", "slot-booking", "--sheet")
+        text = sheet.read_text()
+        self.assertIn("| 9 | v1 | 12 | agent |", text)
+        self.assertIn("### UC-001@1 — 9 CFP", text)
+        self.assertEqual(text.count("\n## Measurements"), 1)
+
+    def test_a_changed_use_case_is_marked_to_measure_again(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "9")
+        self.edit(self.draft, "version: 1", "version: 2")
+        self.assertTrue(self.size("slot-booking")["use_cases"][0]["stale"])
+        self.assertIn("Measure again", self.run_ok("size", "slot-booking"))
+
+    def test_no_hours_without_a_rate_of_our_own(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "10")
+        size = self.size("slot-booking")
+        self.assertIsNone(size["rate"])
+        self.assertIsNone(size["totals"]["not approved"]["hours"])
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2, 4]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.assertEqual(self.size("slot-booking")["totals"]["not approved"]["hours"], [20, 30, 40])
+
+    def test_the_rate_is_learned_from_finished_use_cases(self):
+        self.sized_vault()
+        for n, hours in enumerate((20, 30, 40, 30, 30), start=2):
+            self.new("uc", f"Goal {n}", "--feature", "slot-booking")
+            self.run_ok("size", f"UC-00{n}", "--cfp", "10", "--actual", str(hours))
+        self.run_ok("size", "UC-001", "--cfp", "10")
+        size = self.size("slot-booking")
+        self.assertEqual(size["rate"], [2.0, 3.0, 4.0])
+        self.assertIn("5 finished use cases", size["rate_from"])
+
+    def test_size_refuses_a_cell_without_a_use_case(self):
+        self.sized_vault()
+        result = self.run_cmd("size", "slot-booking", "--cfp", "9")
+        self.assertEqual(result.returncode, 2)
 
 
 class TemplateCase(unittest.TestCase):

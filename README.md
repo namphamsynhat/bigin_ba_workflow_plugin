@@ -37,6 +37,7 @@ connect Claude Meetings (or another transcript tool). For email, connect any mai
 | Questions are waiting | `/bigin-ba:answer` — answer by choice; `process` starts it for you |
 | Ready to review | `/bigin-ba:approve <feature>` — one session: answer by choice, read the review cards, decide |
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
+| "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, and gives hours once your own past work gives a rate |
 | Build an MVP to show the client | `/bigin-ba:handoff <feature>` — a folder your development plugin builds from |
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
 | Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
@@ -60,6 +61,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
 03-stories/               EP-###/ — an epic and its US-### stories
 04-clients/               one profile per client person; reviews and rehearsal notes written as them
 05-handoff/               generated build packs, one folder per feature
+06-estimates/             one sheet per feature: the size of each use case and the hours it took
 ```
 
 ## How review works
@@ -83,6 +85,11 @@ INDEX.md                  generated: everything that exists, and what is waiting
   use-case version it was built from. When a use case changes, `bigin status` lists what is now stale.
 - **Approval is yours.** Only `/bigin-ba:approve`, run by a person, sets `approved`. A change to an
   approved file sets it back to `draft`.
+- **Size before hours.** `/bigin-ba:estimate` counts each use case in COSMIC function points, the
+  same way every time. A draft is sized too, and is reported apart from the approved part as "not
+  agreed yet". Hours appear only when a rate exists: from 5 or more of your own finished use cases,
+  or from `hours_per_cfp` in the plugin's `reference/estimate.md`, set once for every project. Always
+  a range, never one number.
 - **MVP.** `/bigin-ba:handoff` writes a build pack from the approved use cases: brief, use cases with
   full rule text, data, screens, acceptance scenarios, and the list of what may still change. It may
   go out with unconfirmed proposals. Point any development plugin at its `README.md`.
@@ -93,9 +100,10 @@ INDEX.md                  generated: everything that exists, and what is waiting
 
 | Path | What |
 |------|------|
-| `skills/` | twelve skills: `setup` `intake` `extract` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` |
-| `agents/` | `signal-extractor` (reads one note) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) |
+| `skills/` | thirteen skills: `setup` `intake` `extract` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `estimate` |
+| `agents/` | `signal-extractor` (reads one note) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
+| `reference/estimate.md` | the team's hours per size point, one setting for every project |
 | `templates/` | one template per file type |
 | `bin/bigin` | a small Python helper: ids, file copies, checks, status, approval. No AI. `bigin --help` |
 | `hooks/hooks.json` | after each write to a vault: check the file, refresh `INDEX.md` |

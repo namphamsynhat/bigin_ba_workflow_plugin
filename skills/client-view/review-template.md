@@ -15,11 +15,18 @@ verdict:
 
 <!-- Two or three lines in their voice: would they sign this off, and what decides it. -->
 
+## Principle check
+
+<!-- Every principle of the profile, in order. Result: passes · fails · does not apply. -->
+
+| # | Their question | Result | Where in the target |
+|---|----------------|--------|---------------------|
+
 ## Issues
 
 <!-- Severity: blocker (would not sign off) · major (would sign off only with this changed) · minor (would mention it). -->
 
-| # | Severity | What | Why (principle or quote, with source) | Suggested fix |
+| # | Severity | What | Why (principle or position, with source) | Suggested fix |
 |---|----------|------|---------------------------------------|---------------|
 
 ## What they would like

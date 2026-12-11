@@ -7,7 +7,7 @@ version 1 stays on `main`, on the `v1` branch and in the `v1.14.0` release.
 
 | Version 1 | Version 2 |
 |-----------|-----------|
-| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 12 skills, 3 agents, 1 rulebook (`reference/rules.md`) |
+| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 13 skills, 4 agents, 1 rulebook (`reference/rules.md`) |
 | A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,300-line script (`bin/bigin`): ids, file copies, checks, status, approval |
 | Rulebook copied into every project (`_bigin/`), with an upgrade skill | Rules stay in the plugin. A plugin update needs no project upgrade |
 | Signals kept twice (note table and feature Signal Log) | Signals kept once, on the intake note |
@@ -96,6 +96,14 @@ Seen in the test, not changed:
   each turn names its principle, and what the profile cannot support is marked "ask the person". The
   profile now records what the person does not decide and who does. The idea of talking to a persona
   came from the Talk to Anyone plugin; its web research and its "stay in character" rule were left out.
+- **Client profile: principles that carry over (changed 2026-12-08).** A profile built on a real vault
+  gave ten "principles" that were mostly decisions on one topic, such as one partner's loan limit.
+  They could not be used to review another feature. Now a principle is the question the person asks
+  of any work: it names no feature, partner or amount, it must show on two topics, and it is tested
+  against a decision that was not used to write it. At most 7. Decisions on one topic, rejections
+  and changes of mind moved to `Positions on record`, used only when the work touches the topic.
+  New sections: `When principles pull apart` and `What changes their mind`. The review starts with a
+  principle check. `client-view rebuild <person>` rewrites an old profile. Not run on a vault yet.
 - **Many features.** Extract proposed 18 features for this project (version 1 had 13). The skill asks
   the person before it creates a feature; in the test I told it not to ask.
 - **Cost.** Extracting two long sources (a 400-line spec and a 47-minute call) is the expensive step.
@@ -125,6 +133,25 @@ Seen in the test, not changed:
 4. **Name.** The plugin is `bigin-ba`, so commands read `/bigin-ba:intake`. The marketplace is `bigin`.
 5. **Model per agent.** Version 1 fixed every agent to Sonnet. Version 2 uses the session's model.
 
+## Estimate (added 2026-12-10)
+
+The estimate sheet is back, in a different shape. Version 1 asked a developer to fill hours by hand.
+Version 2 counts size from the use case and learns the hours.
+
+- `bigin size` counts steps, flows and rules of every use case, **draft or approved**. The two parts
+  are totalled apart, and a draft lists what may still change. Nothing is multiplied for doubt.
+- `/bigin-ba:estimate` has a `size-counter` agent count each use case in COSMIC function points by
+  one fixed procedure (`skills/estimate/cosmic.md`) and worked examples (`examples.md`), and keeps `06-estimates/<feature>.md`.
+- Hours come only from the team's own data: 5 or more finished use cases in the vault, or
+  `hours_per_cfp` in the plugin's `reference/estimate.md`, one setting for every project. No rate, no hours. The range is the lowest and highest rate seen.
+- Why this shape: the research found that borrowed rates do not transfer, that the adjustment
+  factors of Use Case Points add little, that people's ranges are too narrow, and that an agent can
+  count COSMIC from full use cases when it follows a fixed procedure.
+
+Not done, and not tested on a real vault: the agent's count has not been compared with a person's
+count or with real hours. `Built by` is recorded but the rate does not yet split person and agent work.
+Story points, planning poker and throughput forecasts are left out.
+
 ## Left out on purpose
 
 Tell me if any of these is needed; each can come back as one small skill.
@@ -132,7 +159,7 @@ Tell me if any of these is needed; each can come back as one small skill.
 - Importing rules mined from code, and settling conflicts against the code (`grounding: codebase`).
   Version 2 only reads the code to answer a dev question.
 - Automatic domain research for a new feature.
-- The estimate sheet and the question packs in `06-Outbox/` (now: `bigin questions --owner client`).
+- The question packs in `06-Outbox/` (now: `bigin questions --owner client`).
 - Sprint watch lists and the sprint report. A sweep reads every ticket that already has a note.
 - Token metrics, run records, backups and the golden-set evaluation. Use git for history.
 - Confluence pages as living notes.
