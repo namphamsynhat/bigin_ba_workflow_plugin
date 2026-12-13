@@ -11,7 +11,9 @@ Turn each raw note into signal rows. Read `${CLAUDE_PLUGIN_ROOT}/reference/rules
 
 ## Steps
 
-Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). For each note:
+Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). If
+`01-requirements/DOMAIN.md` is filled, read it first: it tells you the field's words and rule sets,
+so you file a row under the right feature and see when a source goes against the field. For each note:
 
 1. **Extract.** Give the note to the `signal-extractor` agent, one agent per note. It returns the
    signal rows. For a note with `extracted_through` set, it reads only the blocks after that one.
@@ -26,6 +28,10 @@ Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). For e
 3. **Set each row's status:** `new` (ready to draft) · `question` (needs an answer first) ·
    `conflict` (contradicts a use case, a rule or another signal) · `rejected` (the feature is
    `dropped`, or the row is not a requirement at all).
+   A row that goes against a `checked` domain fact is a `conflict` too: its question quotes the
+   source and the fact (`DOM-002 #4`), and is marked `(must)`. Never correct the row yourself.
+   Feedback on a design or a prototype: check the agent split each remark as rules section 4 says —
+   a change to what the system does is a `requirement` or `rule` row, not a `design` row.
 4. **Write the rows** into the note's `## Signals` table. Keep existing row numbers; add new rows below.
    Then run `bigin check INT-###`. It warns when a quote is not in the source word for word: fix the
    quote from the source, or remove the row.
@@ -43,7 +49,8 @@ Run `bigin status` to list the raw notes (or take the id in `$ARGUMENTS`). For e
 8. **Close the note:** set `status: extracted`, `extracted_through` to the last block, add a `## Log` line.
 
 Then report per note: rows by status, conflicts, questions, and each feature you created. The next
-step is `/bigin-ba:draft`.
+step is `/bigin-ba:research` when `bigin status` has a `research` line (no domain knowledge yet, or a
+new feature no domain page names), then `/bigin-ba:draft`.
 
 ## Withdrawn notes
 

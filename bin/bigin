@@ -28,12 +28,14 @@ DESIGN = "02-design"
 STORIES = "03-stories"
 CLIENTS = "04-clients"
 HANDOFF = "05-handoff"
+BRIEF = "DOMAIN.md"  # the domain brief: the one page of domain knowledge every skill reads
 
 # kind -> (id prefix, folder, template)
 KINDS = {
     "int": ("INT", INBOX, "intake.md"),
     "uc": ("UC", f"{REQ}/use-cases", "use-case.md"),
     "br": ("BR", f"{REQ}/rules", "rule.md"),
+    "dom": ("DOM", f"{REQ}/domain", "domain.md"),
     "ux": ("UX", DESIGN, "design.md"),
     "ep": ("EP", STORIES, "epic.md"),
     "us": ("US", STORIES, "story.md"),
@@ -44,10 +46,13 @@ NAMED = {  # kinds named by slug, not by number
     "client": (CLIENTS, "client.md"),
 }
 FOLDERS = [INBOX, f"{INBOX}/files", f"{REQ}/features", f"{REQ}/use-cases",
-           f"{REQ}/rules", f"{REQ}/entities", DESIGN, f"{DESIGN}/prototypes", STORIES,
+           f"{REQ}/rules", f"{REQ}/entities", f"{REQ}/domain", DESIGN, f"{DESIGN}/prototypes", STORIES,
            CLIENTS, f"{CLIENTS}/reviews"]
 
-ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US)-(\d{3,})\b")
+ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US|DOM)-(\d{3,})\b")
+DOM_RE = re.compile(r"\bDOM-\d{3,}\b")
+FACT_REF_RE = re.compile(r"\b(DOM-\d{3,}) #(\d+)")  # one fact of a domain page, as a step or a reason names it
+TRUST = {"checked", "reported", "memory"}  # how far a domain fact may be relied on (rules section 9)
 BUILT_RE = re.compile(r"^(INT|UC|BR|UX|EP|US)-\d{3,}@\d+$")
 Q_RE = re.compile(r"^\s*[-*] \[([ xX])\] Q:\s*(.+)$")
 A_RE = re.compile(r"^\s*A:\s*(.*)$")
@@ -71,6 +76,7 @@ STATUS = {
     "intake": {"raw", "extracted", "withdrawn"},
     "feature": {"proposed", "active", "built", "dropped"},
     "entity": {"current"},
+    "domain": {"current", "removed"},
     "use-case": {"draft", "approved", "removed"},
     "rule": {"draft", "approved", "removed"},
     "design": {"draft", "approved", "removed"},
@@ -260,6 +266,16 @@ class Doc:
                                  shifted=shifted))
         return rows
 
+    def facts(self):
+        """Rows of a domain page's '## Facts' table as dicts."""
+        rows = []
+        for line in self.section("Facts").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if cells[0].isdigit():
+                cells += [""] * (5 - len(cells))
+                rows.append(dict(zip(["n", "fact", "means", "source", "trust"], cells), shifted=len(cells) != 5))
+        return rows
+
     def source_text(self):
         """The raw source of an intake note: its Raw section plus the files it links to, for matching."""
         m = RAW_RE.search(COMMENT_RE.sub("", self.body))
@@ -299,6 +315,14 @@ def load(vault):
             elif ID_RE.match(path.name):
                 SKIPPED.append(doc.rel)
     return docs
+
+
+def config(vault):
+    """The project settings in bigin.md, or {} when there is no vault to read."""
+    try:
+        return split_front((vault / CONFIG).read_text(encoding="utf-8"))[0] if vault else {}
+    except OSError:
+        return {}
 
 
 def by_id(docs):
@@ -433,6 +457,10 @@ def check_doc(doc, ids, features):
     if doc.status not in STATUS[doc.type]:
         err.append(f"status '{doc.status}' is not one of: {', '.join(sorted(STATUS[doc.type]))}")
     numbered = doc.type not in ("feature", "entity")
+    for page, n in sorted(set(FACT_REF_RE.findall(doc.clean))) if doc.type != "intake" else []:
+        src = ids.get(page)
+        if src and src is not doc and n not in {row["n"] for row in src.facts()}:
+            err.append(f"names {page} #{n}, but {page} has no fact #{n}")
     if numbered and not doc.path.name.startswith(doc.id + "-"):
         err.append(f"file name must start with its id '{doc.id}-'")
     if not numbered and doc.id != doc.path.stem:
@@ -440,7 +468,7 @@ def check_doc(doc, ids, features):
     for ref in sorted(doc.refs()):
         if ref not in ids:
             err.append(f"mentions {ref}, which does not exist")
-    wanted = doc.meta.get("features", []) if doc.type == "entity" else [doc.feature]
+    wanted = doc.meta.get("features", []) if doc.type in ("entity", "domain") else [doc.feature]
     for slug in filter(None, wanted):
         if slug not in features:
             err.append(f"feature '{slug}' has no page in {REQ}/features/")
@@ -466,6 +494,20 @@ def check_doc(doc, ids, features):
                     "it is what people read first")
     if doc.type in ("use-case", "rule") and doc.status != "removed" and not doc.meta.get("sources"):
         warn.append("no sources: nobody asked for this in the inbox")
+    if doc.type == "use-case" and doc.status != "removed":
+        alone = [s for s, src in doc.steps() if DOM_RE.search(src) and not re.search(r"INT-\d|assumed|proposed", src)]
+        if alone:
+            warn.append(f"step(s) {', '.join(alone)} name only a domain fact as their source. Domain knowledge "
+                        "is not a request: name the signal too, or mark the step assumed (rules section 9)")
+    if doc.type == "domain":
+        for row in doc.facts():
+            where = f"fact #{row['n']}"
+            if row["shifted"]:
+                err.append(f"{where}: the row does not have 5 cells. Is there a '|' inside a cell? Write '/' instead")
+            elif row["trust"] not in TRUST:
+                err.append(f"{where}: trust '{row['trust']}' is not one of: {', '.join(sorted(TRUST))}")
+            elif row["trust"] != "memory" and not row["source"]:
+                err.append(f"{where}: trust is {row['trust']} but no source is named. Name it, or set trust to memory")
     for item in doc.meta.get("built_from", []):
         if not BUILT_RE.match(item):
             err.append(f"built_from entry '{item}' must look like UC-001@2")
@@ -610,6 +652,19 @@ def waiting(docs, vault=None):
     raw = [f"{d.id} {d.title}" for d in live if d.type == "intake" and d.status == "raw"]
     steps.append(("extract — notes not read yet", raw))
 
+    cfg = config(vault)
+    todo_research = []
+    if cfg.get("domain_research", "on") != "off":
+        pages = [d for d in live if d.type == "domain"]
+        covered = {slug for d in pages for slug in d.meta.get("features", [])}
+        if not pages:
+            if any(d.type == "intake" and d.status == "extracted" for d in live):
+                todo_research.append("the project: no domain page yet")
+        else:
+            todo_research = [f"{d.id}: no domain page names this feature" for d in live
+                             if d.type == "feature" and d.status in ("proposed", "active") and d.id not in covered]
+    steps.append(("research — domain knowledge not gathered yet (/bigin-ba:research)", todo_research))
+
     per_feature = {}
     blocked = []
     for d in live:
@@ -667,8 +722,11 @@ def waiting(docs, vault=None):
         for item in d.meta.get("built_from", []):
             built.setdefault(item.split("@")[0], set()).add(d.type)
     approved_ucs = [d for d in live if d.type == "use-case" and d.status == "approved"]
-    steps.append(("design — approved use cases with no design",
-                  [f"{d.id} {d.title} ({d.feature})" for d in approved_ucs if "design" not in built.get(d.id, ())]))
+    early = [d for d in live if cfg.get("design_from") == "draft" and d.type == "use-case" and d.status == "draft"
+             and d.id not in held and any(src for _, src in d.steps())]  # a draft that is ready for review
+    steps.append(("design — use cases with no design" if early else "design — approved use cases with no design",
+                  [f"{d.id} {d.title} ({d.feature}{'' if d.status == 'approved' else ', draft'})"
+                   for d in sorted(approved_ucs + early, key=lambda d: d.id) if "design" not in built.get(d.id, ())]))
     steps.append(("stories — approved use cases with no story",
                   [f"{d.id} {d.title} ({d.feature})" for d in approved_ucs
                    if "story" not in built.get(d.id, ()) and d.id not in waits]))
@@ -713,6 +771,12 @@ def render_index(docs, vault=None):
             link = f"[{d.id}]({d.rel.replace(' ', '%20')})"
             out.append(f"| {link} | {d.title} | {d.type} | {d.status} | {d.version() or ''} "
                        f"| {len(blockers(d, docs)) or ''} | {len(d.assumptions()) or ''} |")
+    pages = [d for d in docs if d.type == "domain"]
+    if pages:
+        out += ["", "## Domain knowledge", "", "| ID | Title | Features | Facts | Status |", "|---|---|---|---|---|"]
+        for d in sorted(pages, key=lambda d: d.id):
+            out.append(f"| [{d.id}]({d.rel.replace(' ', '%20')}) | {d.title} | {', '.join(d.meta.get('features', []))} "
+                       f"| {len(d.facts()) or ''} | {d.status} |")
     notes = [d for d in docs if d.type == "intake"]
     out += ["", "## Inbox", "", "| ID | Title | Source | Date | Status | Signals |", "|---|---|---|---|---|---|"]
     for d in sorted(notes, key=lambda d: d.id, reverse=True):
@@ -733,7 +797,7 @@ def cmd_init(args):
         (vault / folder).mkdir(parents=True, exist_ok=True)
     made = []
     for name, template in ((CONFIG, "config.md"), (f"{REQ}/GLOSSARY.md", "glossary.md"),
-                           ("CLAUDE.md", "vault-claude.md")):
+                           (f"{REQ}/{BRIEF}", "domain-brief.md"), ("CLAUDE.md", "vault-claude.md")):
         target = vault / name
         if not target.exists():
             text = (TEMPLATES / template).read_text(encoding="utf-8")
@@ -929,6 +993,7 @@ def cmd_status(args):
         if not feature:
             die(f"{args.feature}: no feature with that slug, and no file of a feature with that id")
         docs_view = [d for d in docs if feature in (d.id, d.feature)
+                     or (d.type == "domain" and feature in d.meta.get("features", []))
                      or (d.type == "intake" and any(row["feature"] == feature for row in d.signals()))]
     else:
         docs_view = docs
@@ -1071,6 +1136,10 @@ def cmd_approve(args):
     risky = [n for n, _, text in doc.assumptions() if RISK_RE.search(text)]
     if risky:
         warnings.append(f"this approval confirms {len(risky)} assumption(s) that are costly if wrong: {', '.join(risky)}")
+    for item in (doc.meta.get("built_from", []) if doc.type == "design" else []):
+        src = by_id(docs).get(item.split("@")[0])
+        if src and src.status != "approved":
+            warnings.append(f"built from {src.id}, which is not approved yet: the design may change with it")
     if final and not doc.meta.get("built_from"):
         errors.append("built_from is empty: name the use cases it was built from")
     for item in (doc.meta.get("built_from", []) if final else []):
@@ -1103,7 +1172,7 @@ def tally(doc, docs):
     qs = blockers(doc, docs)
     return ([q for q in qs if q["state"] == "open" and not q["confirm"]], [q for q in qs if soft(q)],
             [q for q in qs if q["state"] == "answered"], doc.assumptions(),
-            [s for s, src in doc.steps() if not ID_RE.search(src)])
+            [s for s, src in doc.steps() if not ID_RE.search(DOM_RE.sub("", src))])
 
 
 def card_lines(doc, docs):
@@ -1152,7 +1221,7 @@ def card_lines(doc, docs):
                + [line(a) for a in assumed if a not in risky] + [""]
     steps = doc.steps()
     if steps:
-        partly = [s for s, src in steps if ID_RE.search(src) and re.search(r"assumed|proposed", src)]
+        partly = [s for s, src in steps if ID_RE.search(DOM_RE.sub("", src)) and re.search(r"assumed|proposed", src)]
         out += [f"Steps: {len(steps)}, not shown here. {len(steps) - len(soft_steps)} name a source note"
                 + (f"; of these, {len(partly)} are also shaped by an assumption or a proposal above." if partly else ".")]
         if soft_steps:
@@ -1470,6 +1539,15 @@ def cmd_pack(args):
     if entities:
         files["data.md"] = ("the business objects and their fields",
                             "\n---\n\n".join(cut(d.clean, "Open questions", "Changelog") for d in entities))
+    pages = sorted((d for d in docs if d.type == "domain" and d.status != "removed"
+                    and slug in d.meta.get("features", [])), key=lambda d: d.id)
+    brief = vault / REQ / BRIEF
+    brief = COMMENT_RE.sub("", split_front(brief.read_text(encoding="utf-8"))[1]).strip() if brief.is_file() else ""
+    if pages:
+        files["domain.md"] = ("what is known about the business field: its people, rules and terms. "
+                              "Background, not a requirement",
+                              (brief + "\n\n---\n\n" if brief else "")
+                              + "\n---\n\n".join(cut(d.clean, "Changelog") for d in pages))
     if designs:
         files["screens.md"] = ("the screens and flows of the design",
                                "\n---\n\n".join(note(d) + cut(d.clean, "Open questions", "Changelog") for d in designs))

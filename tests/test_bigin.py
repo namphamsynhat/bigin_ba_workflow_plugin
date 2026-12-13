@@ -619,6 +619,77 @@ class VaultCase(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
 
 
+    FACTS = "|---|------|--------------------|--------|-------|"
+
+    def test_domain_page_is_checked_and_cited(self):
+        self.assertTrue((self.vault / "01-requirements/DOMAIN.md").exists())
+        self.new("feature", "Slot Booking")
+        page = self.new("dom", "Gym safety law", "--feature", "slot-booking")
+        self.assertEqual(page.relative_to(self.vault).as_posix(), "01-requirements/domain/DOM-001-gym-safety-law.md")
+        self.assertNotIn("ERROR", self.run_ok("check"))
+        self.edit(page, self.FACTS, self.FACTS + "\n| 1 | A class holds at most 20 people | Booking stops at 20 "
+                  "| Fire code §4 — https://example.org | sure |\n| 2 | Staff must be present | | | checked |")
+        out = self.run_cmd("check").stdout
+        self.assertIn("fact #1: trust 'sure' is not one of", out)
+        self.assertIn("fact #2: trust is checked but no source is named", out)
+        self.edit(page, "| sure |", "| checked |")
+        self.edit(page, "| | | checked |", "| | | memory |")
+        self.assertNotIn("ERROR", self.run_ok("check"))
+        self.new("int", "Kickoff")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "sources: []", "sources: [INT-001]")
+        self.edit(uc, "| S1 | | | |", "| S1 | Member books | Stops at 20 (Fire code §4) | DOM-001 #1 |\n"
+                  "| S2 | Member pays | Takes the fee | INT-001 #1 · DOM-001 #7 |")
+        out = self.run_cmd("check").stdout
+        self.assertIn("names DOM-001 #7, but DOM-001 has no fact #7", out)
+        self.assertIn("step(s) S1 name only a domain fact as their source", out)
+        self.assertIn("Steps with no source at all - read these: S1", self.run_ok("card", "UC-001"))
+        self.edit(uc, "| DOM-001 #1 |", "| assumed A1 · DOM-001 #1 |")
+        self.edit(uc, "· DOM-001 #7", "· DOM-001 #2")
+        self.assertNotIn("DOM-001", self.run_ok("check"))
+        self.assertIn("DOM-001", self.run_ok("trace", "UC-001"))
+        self.assertIn("| Gym safety law | slot-booking | 2 |", (self.vault / "INDEX.md").read_text())
+        self.run_ok("approve", "UC-001", "--by", "Nam")
+        self.run_ok("pack", "slot-booking")
+        self.assertIn("A class holds at most 20 people", (self.vault / "05-handoff/slot-booking/domain.md").read_text())
+
+    def test_research_waits_until_a_page_names_the_feature(self):
+        self.new("feature", "Slot Booking")
+        note = self.new("int", "Kickoff")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["research"], [])
+        self.edit(note, "status: raw", "status: extracted")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["research"], ["the project: no domain page yet"])
+        self.new("dom", "Gym safety law", "--feature", "slot-booking")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["research"], [])
+        self.new("feature", "Payments")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["research"],
+                         ["payments: no domain page names this feature"])
+        self.assertEqual(json.loads(self.run_ok("status", "slot-booking", "--json"))["research"], [])
+        self.edit(self.vault / "bigin.md", "domain_research: on", "domain_research: off")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["research"], [])
+
+    def test_design_may_start_from_a_draft_with_no_open_question(self):
+        self.new("feature", "Slot Booking")
+        self.new("int", "Kickoff")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "sources: []", "sources: [INT-001]")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"], [])  # not written yet
+        self.edit(uc, "| S1 | | | |", "| S1 | Member books | Saves the booking | INT-001 #1 |")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"],
+                         ["UC-001 Book a slot (slot-booking, draft)"])
+        self.edit(uc, "## Open questions\n", "## Open questions\n\n- [ ] Q: How many slots a day? (owner: client)\n  A:\n")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"], [])
+        self.edit(uc, "  A:\n", "  A: one, Anna 2026-12-01 (applied v1)\n")
+        ux = self.new("ux", "Slot Booking", "--feature", "slot-booking")
+        self.edit(ux, "built_from: []", "built_from: [UC-001@1]")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"], [])
+        self.assertIn("built from UC-001, which is not approved yet", self.run_ok("approve", "UX-001", "--by", "Nam"))
+        self.edit(self.vault / "bigin.md", "design_from: draft", "design_from: approved")
+        self.new("uc", "Cancel", "--feature", "slot-booking")
+        self.edit(self.vault / "01-requirements/use-cases/UC-002-cancel.md", "| S1 | | | |", "| S1 | a | b | INT-001 #2 |")
+        self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"], [])
+
+
 class TemplateCase(unittest.TestCase):
     def test_skills_point_at_real_files(self):
         root = BIGIN.parent.parent

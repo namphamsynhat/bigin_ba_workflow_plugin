@@ -27,7 +27,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    - the `## Summary`, written last: what a developer needs before deciding to read the rest
    - the flow, in business words: what the person sees, does and is told
    - the screens, by their design names, with the prototype path
-   - the **full text** of each rule, so the story stands alone
+   - the **full text** of each rule, so the story stands alone, with the law or standard it names
+     (`14 CFR §43.9`) kept in the text
    - one Gherkin scenario per rule and per error path, tagged `[S2] [BR-004]`
    - `Out of scope`, and `## Assumptions` for anything no source asked for
    - `built_from: [UC-003@2, UX-001@1]`, and `jira:` with the keys of the source notes

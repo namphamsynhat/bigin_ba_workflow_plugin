@@ -13,6 +13,11 @@ updated: {{date}}
 
 # {{id}} {{title}}
 
+## Who uses it, and where
+
+<!-- One line per actor, from the domain brief and the feature page: the place, the device, what their
+hands and attention are busy with, and what that means for these screens. Name the source. -->
+
 ## Screens
 
 | Screen | Who | Purpose | Serves |
@@ -29,6 +34,15 @@ updated: {{date}}
 ## Flows
 
 <!-- One line per use case: UC-001: Screen A → Screen B → Screen C -->
+
+## Flow review
+
+<!-- Written after every screen exists, by walking each flow as its actor (skills/design/ux.md).
+Verdict: sound · improved — <what changed> · gap → Q<n> or A<n>. Fixes = the pain points or the
+"where products like this fail" lines the flow answers, and on which screen.
+
+| Flow | Actor | Screens to goal | Fixes | Verdict |
+|------|-------|-----------------|-------|---------| -->
 
 ## Assumptions
 

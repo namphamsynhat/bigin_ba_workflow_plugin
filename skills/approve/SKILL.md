@@ -41,7 +41,11 @@ source at all. For those steps only, show the step rows from the file.
   still be approved, and its stories wait. Never pass over these as a list.
 - Say that approving confirms every other assumption on the card. One they reject → change the text,
   raise `version`, and rewrite the line as `Rejected — …`.
-- For a design, give the prototype path to open in a browser.
+- For a design, give the prototype path to open in a browser, and show its `## Flow review` table.
+  Say that the prototype collects notes: "Copy feedback", then paste the text into
+  `/bigin-ba:intake`. If it was built from a use case that is not approved yet, say so.
+- An assumption whose `why:` names a domain fact (`DOM-002 #4`) rests on research, not on the
+  client's words. Say so, with the fact's trust (`checked`, `reported` or `memory`).
 - If a review of this id (`type: client-review`) exists in `04-clients/reviews/`, show its verdict
   and blockers.
 - For a Jira-sourced use case: if `jira_ready_statuses` is set and the ticket is not in one of them,

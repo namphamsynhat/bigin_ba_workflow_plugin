@@ -15,6 +15,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` section 4, then the note you wer
 1. Go block by block. Finding every claim matters most: a missed requirement is lost for good.
 2. For each claim, decide first: is it how things work today (`as-is`), what hurts (`pain`), or what
    they want (`requirement` or `rule`)? A complaint is usually a `pain` row and a `requirement` row.
+   Feedback on a screen or a prototype: a remark on look, layout, wording or order is `design`. A
+   remark that changes what the system does, who may do it or in which order the work happens is a
+   `requirement` or a `rule`. One remark may be both: write two rows. Keep the screen name and the
+   id it carries (`[Review · error · UC-003 S2]`) in the `Signal` cell.
 3. One claim per row. A list of fields is one row per field.
 4. Copy the quote exactly, up to 30 words. Use `...` to skip the middle. No quote, no row.
 5. A block marked `summary` is an AI recap. Never take a row from it.

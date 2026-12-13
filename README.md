@@ -7,9 +7,17 @@ It captures client communication and Jira tickets, turns them into use cases, ru
 stories, and traces every line back to its source. AI does the writing. **A person approves.**
 
 ```
-capture ─► extract ─► draft ─► approve ─► design ─► approve ─► stories ─► approve ─► build
- intake     signals   use cases  (person)  screens +  (person)  epic +     (person)
-                      + rules              prototype            stories
+capture ─► extract ─► research ─► draft ─► approve ─► design ─► approve ─► stories ─► approve ─► build
+ intake     signals   the field's  use cases (person)  screens +  (person)  epic +     (person)
+                      knowledge    + rules             prototype            stories
+                                        ▲                  │
+                                        └── feedback ◄─────┘   a prototype is made early, from drafts
+```
+
+```
+what the client said (signals)  +  what the field knows (domain pages)  →  use cases that read as if
+an expert wrote them: the law named in the step, the cases a first build misses, screens made for
+the place where the work is done.
 ```
 
 ## Install
@@ -26,6 +34,7 @@ To try a local copy: `claude --plugin-dir /path/to/this/folder`.
 
 Needs Python 3.9 or newer (`python3`). For Jira intake, connect an Atlassian MCP server. For meetings,
 connect Claude Meetings (or another transcript tool). For email, connect any mail tool. Without them, paste the text or give a file.
+Domain research uses web search; without it, facts come from the model's memory and are marked so.
 
 ## Daily use
 
@@ -35,6 +44,7 @@ connect Claude Meetings (or another transcript tool). For email, connect any mai
 | New material arrived | `/bigin-ba:intake` — paste text, give a file, name Jira keys, or `sweep` |
 | New notes are in, or "what now?" | `/bigin-ba:process` — turns the new notes into signals, use cases and rules without stopping, then asks you the open questions |
 | Questions are waiting | `/bigin-ba:answer` — answer by choice; `process` starts it for you |
+| A new project, a new feature, or "what does the law say about …?" | `/bigin-ba:research` — the field's knowledge, with sources; `process` runs it for you. Give it a report you already have: `/bigin-ba:research <file>` |
 | Ready to review | `/bigin-ba:approve <feature>` — one session: answer by choice, read the review cards, decide |
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
 | "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, and gives hours once your own past work gives a rate |
@@ -42,8 +52,8 @@ connect Claude Meetings (or another transcript tool). For email, connect any mai
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
 | Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
 
-The single steps, if you want to run one by hand: `/bigin-ba:extract`, `/bigin-ba:draft`,
-`/bigin-ba:design`, `/bigin-ba:stories`.
+The single steps, if you want to run one by hand: `/bigin-ba:extract`, `/bigin-ba:research`,
+`/bigin-ba:draft`, `/bigin-ba:design`, `/bigin-ba:stories`.
 
 ## What the vault looks like
 
@@ -53,6 +63,8 @@ INDEX.md                  generated: everything that exists, and what is waiting
 00-inbox/                 INT-### notes — the source, word for word, plus its signals
 01-requirements/
   GLOSSARY.md             the project's terms
+  DOMAIN.md               the domain brief: the field, its people, its rules, what an expert checks
+  domain/                 DOM-### — what the field knows about one topic, each fact with its source
   features/               one page per feature
   use-cases/              UC-### — one user goal each
   rules/                  BR-### — one business rule each
@@ -85,6 +97,19 @@ INDEX.md                  generated: everything that exists, and what is waiting
   counted, not shown; the full text is one word away. Use cases and stories start with a summary.
 - **Everything is traced.** Each step names its source (`INT-004 #3`). Each design and story names the
   use-case version it was built from. When a use case changes, `bigin status` lists what is now stale.
+- **The AI thinks inside the client's business.** `/bigin-ba:research` reads the field: the people
+  and where they work, the laws and standards, how the work is done, where products like this fail.
+  It writes domain pages (`DOM-002 #4`, each fact with its source and a trust level) and one short
+  brief with the questions an expert asks of any use case. Draft, design and the second reader ask
+  those questions of the work. A step names the law it follows. Domain knowledge is background: it
+  is never the source of a step, and when it differs from what the client said, the client is asked.
+  Turn it off with `domain_research: off` in `bigin.md`.
+- **Design is made for the people, and talks back.** A design starts from who uses the screens and
+  where, follows a short list of screen rules, and walks each flow as its actor: does it arrive, is
+  every screen earned, does it fix what hurt? What the walk finds about the requirements goes back
+  to the use case as a question. The prototype collects the reviewer's notes ("Copy feedback"), and
+  they come back through intake. With `design_from: draft` the prototype is made as soon as a use
+  case has no open question, so feedback arrives before approval, not after.
 - **Approval is yours.** Only `/bigin-ba:approve`, run by a person, sets `approved`. A change to an
   approved file sets it back to `draft`.
 - **Size before hours.** `/bigin-ba:estimate` counts each use case in COSMIC function points, the
@@ -102,8 +127,8 @@ INDEX.md                  generated: everything that exists, and what is waiting
 
 | Path | What |
 |------|------|
-| `skills/` | thirteen skills: `setup` `intake` `extract` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `estimate` |
-| `agents/` | `signal-extractor` (reads one note) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
+| `skills/` | fourteen skills: `setup` `intake` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `estimate` |
+| `agents/` | `signal-extractor` (reads one note) · `domain-researcher` (researches one topic of the field) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
 | `reference/estimate.md` | the team's hours per size point, one setting for every project |
 | `templates/` | one template per file type |

@@ -24,5 +24,7 @@ Answer from the vault only, and show where each statement comes from.
 
 - If the vault does not say, answer "The vault does not say" and name who could answer. Do not fill
   the gap from general knowledge.
+- A statement from a domain page (`DOM-002 #4`) or the domain brief is what the field knows, not
+  what the client said. Say which it is, and give its trust.
 - When two sources disagree, show both with their dates. Do not pick one.
 - Read-only. To record something new, use `/bigin-ba:intake`.

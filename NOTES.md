@@ -7,7 +7,7 @@ version 1 stays on `main`, on the `v1` branch and in the `v1.14.0` release.
 
 | Version 1 | Version 2 |
 |-----------|-----------|
-| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 13 skills, 4 agents, 1 rulebook (`reference/rules.md`) |
+| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 14 skills, 5 agents, 1 rulebook (`reference/rules.md`) |
 | A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,300-line script (`bin/bigin`): ids, file copies, checks, status, approval |
 | Rulebook copied into every project (`_bigin/`), with an upgrade skill | Rules stay in the plugin. A plugin update needs no project upgrade |
 | Signals kept twice (note table and feature Signal Log) | Signals kept once, on the intake note |
@@ -21,7 +21,7 @@ living read-only note, and approval only by a person.
 
 ## Checked
 
-- `python3 -m unittest discover tests` — 35 tests pass (ids, file copy, checks, questions, approval,
+- `python3 -m unittest discover tests` — 48 tests pass (ids, file copy, checks, questions, approval,
   status, stale, hook).
 - `claude plugin validate .` — passes.
 - Plugin facts (`bin/` on PATH, `${CLAUDE_PLUGIN_ROOT}` in skill text, hook output, frontmatter fields)
@@ -121,6 +121,30 @@ Seen in the test, not changed:
   and changes of mind moved to `Positions on record`, used only when the work touches the topic.
   New sections: `When principles pull apart` and `What changes their mind`. The review starts with a
   principle check. `client-view rebuild <person>` rewrites an old profile. Not run on a vault yet.
+- **Domain knowledge and a UX pass (added 2026-12-13, version 2.2.0).** A comparison of the
+  version 1 and version 2 use cases of FlightFault showed two gaps: version 2 cited the regulation
+  4 times in its use cases where version 1 did 37 times, and it had no design input. Now:
+  - `/bigin-ba:research` gathers what the field knows into domain pages (`DOM-###`, one fact per
+    row with source and trust) and one brief, `01-requirements/DOMAIN.md`. The `domain-researcher`
+    agent reads one topic on the web. `bigin status` has a `research` line, between extract and
+    draft: the whole project first, then each feature no page names.
+  - Rules section 9 keeps the line: a domain fact is never the source of a step. It names the law
+    a step follows, is the reason for an assumption, and shows what to ask. A `checked` fact that
+    differs from what the client said becomes a must-ask question. Version 1 mixed research into
+    the use cases, and that is where many of its 192 questions came from.
+  - The brief holds at most 7 questions an expert asks of any use case. Draft, design and the
+    `spec-reviewer` put them to the work. This is the same idea as the client profile's principles.
+  - Design: `skills/design/ux.md` adds who uses the screens and where, screen rules, and a walk of
+    each flow as its actor (taken from version 1's flow review). Findings about the requirements go
+    back as questions with `(ref: UC-###)`. The prototype collects notes and gives them as text
+    for intake. Extract splits prototype feedback: behaviour to the use case, look to the design.
+  - `design_from: draft` in `bigin.md` designs a use case once no open question holds it. New
+    vaults get it. A vault without the line keeps the old order (design after approval).
+  - Not run on a real vault yet. Open points: research cost and how good the facts are; whether
+    7 questions and 6 topics are the right limits; the first `bigin status` of an old vault shows
+    a `research` line, and `/bigin-ba:process` will then run research and reread the drafts.
+    Set `domain_research: off` to stop that. A domain page is not approved by a person: the guard
+    is the trust column and the assumption list on the review card.
 - **Many features.** Extract proposed 18 features for this project (version 1 had 13). The skill asks
   the person before it creates a feature; in the test I told it not to ask.
 - **Cost.** Extracting two long sources (a 400-line spec and a 47-minute call) is the expensive step.
@@ -143,8 +167,9 @@ Seen in the test, not changed:
 
 1. **Old projects.** Version 2 cannot read a version 1 vault (new folder names, new file layout).
    Options: keep old projects on version 1, or I write a one-time converter. Which do you want?
-2. **Design before approval.** Version 1 designed from draft use cases. Version 2 waits for approval,
-   unless the person asks. Say if your team needs the old order for Jira tickets.
+2. **Design before approval.** Version 1 designed from draft use cases. Since 2.2.0 this is the
+   setting `design_from`: `draft` in new vaults, `approved` when the line is missing. Say if the
+   default should be the other way.
 3. **Jira gate.** Version 1 blocked approval until the ticket reached "Ready for Dev". Version 2 only
    warns (`jira_ready_statuses`). Say if it should block.
 4. **Name.** The plugin is `bigin-ba`, so commands read `/bigin-ba:intake`. The marketplace is `bigin`.
@@ -175,7 +200,6 @@ Tell me if any of these is needed; each can come back as one small skill.
 
 - Importing rules mined from code, and settling conflicts against the code (`grounding: codebase`).
   Version 2 only reads the code to answer a dev question.
-- Automatic domain research for a new feature.
 - The question packs in `06-Outbox/` (now: `bigin questions --owner client`).
 - Sprint watch lists and the sprint report. A sweep reads every ticket that already has a note.
 - Token metrics, run records, backups and the golden-set evaluation. Use git for history.
