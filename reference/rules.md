@@ -37,7 +37,7 @@ INDEX.md                  generated: what exists and what is waiting — never e
 04-clients/<name>.md      how one client person thinks; reviews/ holds reviews and rehearsal notes
                           written as them — a prediction, never a source
 05-handoff/<slug>/        generated build pack for a coding agent — never edit
-06-estimates/<slug>.md    the size of each use case, and the hours it really took
+06-estimates/<slug>.md    the size and complexity of each use case, and the hours it really took
 ```
 
 Work flows one way: **capture → extract → research → draft → approve → design → stories**. Design
@@ -290,7 +290,7 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin trace <id or feature>` | what it uses and what uses it |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
 | `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |
-| `bigin size UC-### [--cfp n] [--actual hours] [--by who]` | records the measured size, or the hours the use case really took |
+| `bigin size UC-### [--cfp n] [--complexity level] [--actual hours] [--by who]` | records the measured size, how hard the use case is to build in the code (`low`, `medium`, `high`, `very-high`), or the hours it really took |
 | `bigin check [id or file]` | checks ids, links, statuses; refreshes `INDEX.md` |
 | `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
 
@@ -309,6 +309,8 @@ Some steps give work to an agent, so a reader with a fresh context does it: `sig
 - If you cannot start `domain-researcher`, research the topic yourself by the rules in its file
   (`agents/domain-researcher.md`) and section 9.
 - If you cannot start `size-counter`, count the use case yourself by `skills/estimate/cosmic.md` and its `examples.md`.
+- `/bigin-ba:estimate` also starts a skill that is not part of this plugin, `senior-solution-architect`, to read
+  the code. If it is not installed, do that reading yourself by `skills/estimate/architecture.md`, and say so.
 - If you gave work to forks or agents, their second readings are yours: when they return, run the
   named agent on every id they list, then fix what it finds.
 

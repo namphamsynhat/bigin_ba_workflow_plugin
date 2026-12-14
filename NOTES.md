@@ -194,6 +194,28 @@ Not done, and not tested on a real vault: the agent's count has not been compare
 count or with real hours. `Built by` is recorded but the rate does not yet split person and agent work.
 Story points, planning poker and throughput forecasts are left out.
 
+## Estimate reads the code (added 2026-12-15, 2.3.0)
+
+The estimate counted size from the text only, so two use cases of the same size got the same hours
+whatever the code looked like. Now it has a second step.
+
+- `/bigin-ba:estimate` runs the `senior-solution-architect` skill on the `codebase` path, once per
+  feature, by `skills/estimate/architecture.md`. That skill is not part of this plugin: it must be
+  installed apart. Without it the same reading is done by the file, and the report says so.
+- Each use case is scored 0 to 2 on seven drivers, each with evidence. The total gives a level:
+  `low`, `medium`, `high`, `very-high`. `bigin size UC-### --complexity <level>` records it in a new
+  `Complexity` column, with the version, and marks it `(stale)` when the use case changes.
+- Hours = CFP × `complexity_factors` of the level × the rate. The factors are in
+  `reference/estimate.md`: `[0.8, 1, 1.5, 2]`. **These four numbers are a first guess, not data.**
+  Correct them from finished work. The learned rate is taken after the factor.
+- The sheet gets `## Technical assessment`: stack, what is touched, reused and new, one container
+  diagram, the scores, the work no use case names (listed, never priced), decisions to make first,
+  risks. A sheet from before 2.3.0 is still read; the column appears on the next run.
+- No `codebase` → scored from the requirements by a fixed column, and the report says no code was read.
+- This steps back a little from "the adjustment factors of Use Case Points add little": those were
+  generic project factors. These are per use case and tied to lines of code. Not yet checked against
+  real hours.
+
 ## Left out on purpose
 
 Tell me if any of these is needed; each can come back as one small skill.

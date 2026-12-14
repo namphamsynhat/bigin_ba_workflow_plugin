@@ -1270,8 +1270,10 @@ def cmd_card(args):
 ESTIMATES = "06-estimates"
 MIN_HISTORY = 5  # finished use cases with hours needed before the vault's own rate is used
 KEPT = ("cfp", "at", "actual", "by")  # sheet cells the script never recounts: kept on refresh
-SHEET_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,})\b[^|\n]*((?:\|[^|\n]*){9})\|[ \t]*$", re.M)
+SHEET_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,})\b[^|\n]*((?:\|[^|\n]*){9,10})\|[ \t]*$", re.M)  # 9: a sheet from before 2.3.0
+ASSESSED = "## Technical assessment"
 MEASURED = "## Measurements"
+LEVELS = ("low", "medium", "high", "very-high")  # how hard a use case is to build in this code (skills/estimate/architecture.md)
 RATE_FILE = Path(os.environ.get("BIGIN_ESTIMATE") or PLUGIN_ROOT / "reference" / "estimate.md")
 
 
@@ -1308,19 +1310,42 @@ def read_sheet(path):
     kept = {}
     for m in SHEET_ROW_RE.finditer(text):
         cells = [c.strip() for c in m.group(2).split("|")[1:]]
-        kept[m.group(1)] = dict(zip(KEPT, cells[-4:]))
-    at = text.find(f"\n{MEASURED}")
-    return kept, text[at + 1:] if at != -1 else ""
+        kept[m.group(1)] = dict(zip(KEPT, cells[-4:]), complexity=cells[-5] if len(cells) == 10 else "")
+    starts = [at for at in (text.find(f"\n{ASSESSED}"), text.find(f"\n{MEASURED}")) if at != -1]
+    return kept, text[min(starts) + 1:] if starts else ""
+
+
+def complexity_of(cell):
+    """(level, the version it was assessed at) of a Complexity cell such as 'high v3 (stale)'."""
+    parts = (cell or "").split()
+    return (parts[0], parts[1] if len(parts) > 1 else "") if parts and parts[0] in LEVELS else ("", "")
+
+
+def settings():
+    try:  # one file for every project: it is in the plugin, not in the vault
+        return split_front(RATE_FILE.read_text(encoding="utf-8"))[0]
+    except OSError:
+        return {}
+
+
+def numbers(value):
+    return [x for x in (number(v) for v in (value if isinstance(value, list) else [value])) if x]
+
+
+def factors():
+    """What each complexity level multiplies the size by. No full setting → every level counts as 1."""
+    given = numbers(settings().get("complexity_factors", []))
+    return dict(zip(LEVELS, given)) if len(given) == len(LEVELS) else {}
 
 
 def history(vault):
     """Hours per CFP of every use case in the vault that has both a size and its actual hours."""
-    out = []
+    out, factor = [], factors()
     for path in sorted((vault / ESTIMATES).glob("*.md")):
         for cells in read_sheet(path)[0].values():
             cfp, hours = number(cells["cfp"]), number(cells["actual"])
-            if cfp and hours:
-                out.append(hours / cfp)
+            if cfp and hours:  # the rate is for size after complexity, so a hard use case does not raise it
+                out.append(hours / (cfp * factor.get(complexity_of(cells.get("complexity"))[0] or "medium", 1)))
     return out
 
 
@@ -1329,12 +1354,7 @@ def rate(vault):
     past = history(vault)
     if len(past) >= MIN_HISTORY:
         return (min(past), sum(past) / len(past), max(past)), f"this vault's {len(past)} finished use cases"
-    try:  # one rate for every project: it is set in the plugin, not in the vault
-        setting = split_front(RATE_FILE.read_text(encoding="utf-8"))[0].get("hours_per_cfp", [])
-    except OSError:
-        setting = []
-    given = [number(x) for x in (setting if isinstance(setting, list) else [setting])]
-    given = sorted(x for x in given if x)
+    given = sorted(numbers(settings().get("hours_per_cfp", [])))
     if given:
         return (given[0], sum(given) / len(given), given[-1]), "hours_per_cfp in the plugin's reference/estimate.md"
     return None, (f"no hours: {len(past)} of {MIN_HISTORY} finished use cases have a size and actual hours, "
@@ -1346,13 +1366,15 @@ def feature_size(vault, docs, slug, kept=None):
     live = [d for d in docs if d.status not in ("removed", "withdrawn", "dropped")]
     if kept is None:
         kept, _ = read_sheet(vault / ESTIMATES / f"{slug}.md")
-    rows = []
+    rows, factor = [], factors()
     for d in sorted((d for d in live if d.type == "use-case" and d.feature == slug), key=lambda d: d.id):
         row = size_of(d, docs)
         cells = kept.get(d.id, {})
+        level, assessed_at = complexity_of(cells.get("complexity"))
         row.update(cfp=number(cells.get("cfp")), at=(cells.get("at") or "").split(" ")[0], actual=number(cells.get("actual")),
-                   by=cells.get("by", ""))
+                   by=cells.get("by", ""), complexity=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1))
         row["stale"] = bool(row["cfp"] and row["at"] != f"v{row['version']}")
+        row["assess_again"] = bool(level and assessed_at != f"v{row['version']}")
         rows.append(row)
     own = [d for d in live if d.feature == slug or slug in d.meta.get("features", [])]
     stories = [d for d in own if d.type == "story"]
@@ -1370,12 +1392,15 @@ def feature_size(vault, docs, slug, kept=None):
     for name, part in (("approved", [r for r in rows if r["status"] == "approved"]),
                        ("not approved", [r for r in rows if r["status"] != "approved"])):
         cfp = sum(r["cfp"] or 0 for r in part)
+        adjusted = round(sum((r["cfp"] or 0) * r["factor"] for r in part), 1)  # size after complexity
         groups[name] = {"use_cases": len(part), "steps": sum(r["steps"] for r in part),
-                        "flows": sum(r["flows"] for r in part), "cfp": cfp,
+                        "flows": sum(r["flows"] for r in part), "cfp": cfp, "adjusted_cfp": adjusted,
                         "not_measured": [r["id"] for r in part if not r["cfp"]],
-                        "hours": [round(cfp * x) for x in per_cfp] if per_cfp and cfp else None}
+                        "not_assessed": [r["id"] for r in part if not r["complexity"]],
+                        "hours": [round(adjusted * x) for x in per_cfp] if per_cfp and cfp else None}
     return {"feature": slug, "use_cases": rows, "totals": groups, "counts": counts,
-            "rate": [round(x, 2) for x in per_cfp] if per_cfp else None, "rate_from": source}
+            "rate": [round(x, 2) for x in per_cfp] if per_cfp else None, "rate_from": source,
+            "complexity_factors": factor or None}
 
 
 def fmt(n):
@@ -1384,12 +1409,13 @@ def fmt(n):
 
 def size_lines(size):
     """The report of `bigin size`: the table, the totals in two parts, and the hours when a rate exists."""
-    out = ["| Use case | Status | Steps | Flows | Rules | May still change | CFP | Measured at | Actual hours | Built by |",
-           "|---|---|---|---|---|---|---|---|---|---|"]
+    out = ["| Use case | Status | Steps | Flows | Rules | May still change | Complexity | CFP | Measured at | Actual hours | Built by |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in size["use_cases"]:
         at = r["at"] + (" (stale)" if r["stale"] else "")
+        level = f"{r['complexity']} {r['assessed_at']}".strip() + (" (stale)" if r["assess_again"] else "")
         out.append(f"| {r['id']} {r['title']} | {r['status']} v{r['version']} | {r['steps']} | {r['flows']} "
-                   f"| {r['rules']} | {may_change(r)} | {fmt(r['cfp'])} | {at} | {fmt(r['actual'])} | {r['by']} |")
+                   f"| {r['rules']} | {may_change(r)} | {level} | {fmt(r['cfp'])} | {at} | {fmt(r['actual'])} | {r['by']} |")
     out += ["", "## Totals", ""]
     for name, g in size["totals"].items():
         if not g["use_cases"]:
@@ -1397,11 +1423,15 @@ def size_lines(size):
         line = f"- **{name.capitalize()}:** {g['use_cases']} use case(s), {g['steps']} steps, {g['flows']} flows"
         if g["cfp"]:
             line += f", {fmt(g['cfp'])} CFP"
+            if g["adjusted_cfp"] != g["cfp"]:
+                line += f" ({fmt(g['adjusted_cfp'])} after complexity)"
         if g["hours"]:
             low, likely, high = g["hours"]
             line += f" — about {likely} hours, from {low} to {high}"
         if g["not_measured"]:
             line += f". Not measured: {some(g['not_measured'])}"
+        if g["not_assessed"]:
+            line += f". Complexity not assessed, counted as medium: {some(g['not_assessed'])}"
         out.append(line + ("" if name == "approved" else ". The requirement is not agreed yet: this part may change."))
     c = size["counts"]
     out.append(f"- **Also in the feature:** {c['rules']} rule(s), {c['entities']} entity(ies) with {c['fields']} "
@@ -1411,9 +1441,17 @@ def size_lines(size):
         out.append(f"- **Rate:** {likely} hours per CFP, from {low} to {high} ({size['rate_from']})")
     else:
         out.append(f"- **Rate:** {size['rate_from']}")
+    if size["complexity_factors"]:
+        out.append("- **Complexity:** the size is multiplied by " + ", ".join(
+            f"{fmt(v)} for {k}" for k, v in size["complexity_factors"].items()) + " (complexity_factors in the plugin's reference/estimate.md)")
+    else:
+        out.append("- **Complexity:** shown, not counted in the hours: complexity_factors is not set in the plugin's reference/estimate.md")
     stale = [r["id"] for r in size["use_cases"] if r["stale"]]
     if stale:
         out.append(f"- **Measure again:** {some(stale)} changed after the count (/bigin-ba:estimate)")
+    again = [r["id"] for r in size["use_cases"] if r["assess_again"]]
+    if again:
+        out.append(f"- **Assess again:** {some(again)} changed after the technical assessment (/bigin-ba:estimate)")
     return out
 
 
@@ -1423,7 +1461,7 @@ def write_sheet(vault, docs, slug, kept_update=None):
     kept, tail = read_sheet(path)
     if kept_update:
         doc_id, cells = kept_update
-        kept.setdefault(doc_id, dict.fromkeys(KEPT, "")).update(cells)
+        kept.setdefault(doc_id, dict.fromkeys((*KEPT, "complexity"), "")).update(cells)
     feature = by_id(docs).get(slug)
     path.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(2):  # twice: the rate is read from the sheets, this one included
@@ -1431,10 +1469,13 @@ def write_sheet(vault, docs, slug, kept_update=None):
         path.write_text("\n".join([
             "---", "type: estimate", f"feature: {slug}", f"updated: {today()}", "---", "",
             f"# Size and estimate: {feature.title if feature else slug}", "",
-            "_Written by `bigin size`. The counts are made again on every run. The last four columns and",
-            f"everything from `{MEASURED}` on are kept: change them with `bigin size <UC> --cfp/--actual/--by`._", "",
+            "_Written by `bigin size`. The counts are made again on every run. The Complexity column, the last four",
+            f"columns and everything from `{ASSESSED}` on are kept: change the cells with",
+            "`bigin size <UC> --complexity/--cfp/--actual/--by`._", "",
             *size_lines(size), "",
-            tail.rstrip() or f"{MEASURED}\n\n<!-- One block per use case, written by /bigin-ba:estimate: "
+            tail.rstrip() or f"{ASSESSED}\n\n<!-- Written by /bigin-ba:estimate: how the feature meets the code, the "
+                             f"complexity of each use case with its reasons, and the work no use case names. -->\n\n"
+                             f"{MEASURED}\n\n<!-- One block per use case, written by /bigin-ba:estimate: "
                              "the data movements behind its CFP. -->",
             ""]), encoding="utf-8")
     return size, path
@@ -1447,13 +1488,19 @@ def cmd_size(args):
     target = ids.get(args.target) if args.target else None
     if args.target and not target:
         die(f"{args.target}: no feature with that slug, and no file with that id")
-    setting = {k: v for k, v in (("cfp", args.cfp), ("actual", args.actual), ("by", args.by)) if v is not None}
+    setting = {k: v for k, v in (("cfp", args.cfp), ("actual", args.actual), ("by", args.by),
+                                 ("complexity", args.complexity)) if v is not None}
     if setting:
         if not target or target.type != "use-case":
-            die("--cfp, --actual and --by change one use case: give its id, e.g. bigin size UC-003 --cfp 23")
+            die("--complexity, --cfp, --actual and --by change one use case: give its id, e.g. bigin size UC-003 --cfp 23")
         for key in ("cfp", "actual"):
             if key in setting and number(setting[key]) is None:
                 die(f"--{key} takes a number")
+        if "complexity" in setting:
+            level = "-".join(setting["complexity"].lower().split())
+            if level not in LEVELS:
+                die(f"--complexity takes one of: {', '.join(LEVELS)}")
+            setting["complexity"] = f"{level} v{target.version()}"
         if "cfp" in setting:
             setting["at"] = f"v{target.version()}"
         with locked(vault):
@@ -1715,6 +1762,7 @@ def main():
     s.add_argument("target", nargs="?", help="a feature slug or a use case id; omit for every feature")
     s.add_argument("--sheet", action="store_true", help="write 06-estimates/<feature>.md")
     s.add_argument("--cfp", help="record the COSMIC size of one use case, at its current version")
+    s.add_argument("--complexity", help="record how hard one use case is to build in this code: low, medium, high or very-high")
     s.add_argument("--actual", help="record the hours one use case really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
     s.add_argument("--json", action="store_true")

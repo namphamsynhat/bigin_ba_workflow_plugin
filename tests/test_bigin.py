@@ -613,6 +613,44 @@ class VaultCase(unittest.TestCase):
         self.assertEqual(size["rate"], [2.0, 3.0, 4.0])
         self.assertIn("5 finished use cases", size["rate_from"])
 
+    def test_complexity_is_kept_and_multiplies_the_hours(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "10")
+        self.run_ok("size", "UC-001", "--complexity", "Very High")
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2, 4]\ncomplexity_factors: [0.8, 1, 1.5, 2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.run_ok("size", "slot-booking", "--sheet")
+        text = (self.vault / "06-estimates" / "slot-booking.md").read_text()
+        self.assertIn("| very-high v1 | 10 | v1 |", text)
+        self.assertEqual(text.count("\n## Technical assessment"), 1)
+        size = self.size("slot-booking")
+        self.assertEqual((size["use_cases"][0]["complexity"], size["use_cases"][0]["factor"]), ("very-high", 2.0))
+        self.assertEqual(size["totals"]["not approved"]["hours"], [40, 60, 80])
+        self.assertIn("20 after complexity", self.run_ok("size", "slot-booking"))
+        self.edit(self.draft, "version: 1", "version: 2")
+        self.assertIn("Assess again", self.run_ok("size", "slot-booking"))
+        self.assertEqual(self.run_cmd("size", "UC-001", "--complexity", "hard").returncode, 2)
+
+    def test_without_factors_complexity_is_shown_not_counted(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "10", "--complexity", "high")
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.assertEqual(self.size("slot-booking")["totals"]["not approved"]["hours"], [20, 20, 20])
+        self.assertIn("not counted in the hours", self.run_ok("size", "slot-booking"))
+
+    def test_a_sheet_from_before_complexity_is_still_read(self):
+        self.sized_vault()
+        self.run_ok("size", "UC-001", "--cfp", "9", "--actual", "12")
+        sheet = self.vault / "06-estimates" / "slot-booking.md"
+        old = "\n".join("|".join(line.split("|")[:7] + line.split("|")[8:]) if line.startswith("|") else line
+                        for line in sheet.read_text().splitlines())  # the table without its Complexity column
+        self.assertNotIn("Complexity |", old)
+        old = old[:old.index("\n## Technical assessment")] + old[old.index("\n## Measurements"):]
+        sheet.write_text(old)
+        row = self.size("slot-booking")["use_cases"][0]
+        self.assertEqual((row["cfp"], row["actual"], row["complexity"]), (9, 12, ""))
+
     def test_size_refuses_a_cell_without_a_use_case(self):
         self.sized_vault()
         result = self.run_cmd("size", "slot-booking", "--cfp", "9")
