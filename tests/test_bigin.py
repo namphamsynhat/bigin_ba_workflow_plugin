@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,17 +15,13 @@ class VaultCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.vault = Path(self.tmp.name).resolve()
-        self.home = tempfile.TemporaryDirectory()  # stands for ~/.claude/skills: a test never writes to the real one
-        self.skills = Path(self.home.name).resolve() / "skills"
         self.run_ok("init")
 
     def tearDown(self):
         self.tmp.cleanup()
-        self.home.cleanup()
 
     def run_cmd(self, *args, stdin=None):
-        env = {**os.environ, "BIGIN_ESTIMATE": str(self.vault / "no-rate.md"), "BIGIN_SKILLS": str(self.skills),
-               **getattr(self, "env", {})}
+        env = {**os.environ, "BIGIN_ESTIMATE": str(self.vault / "no-rate.md"), **getattr(self, "env", {})}
         return subprocess.run([sys.executable, str(BIGIN), *args], cwd=self.vault,
                               input=stdin, capture_output=True, text=True, env=env)
 
@@ -552,16 +547,6 @@ class VaultCase(unittest.TestCase):
             result = subprocess.run([sys.executable, str(BIGIN), "hook"], cwd=other, capture_output=True, text=True,
                                     input=json.dumps({"tool_input": {"file_path": str(target)}, "cwd": other}))
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
-
-    def test_init_installs_the_bundled_skill_once(self):
-        skill = self.skills / "senior-solution-architect" / "SKILL.md"
-        self.assertTrue(skill.is_file())  # a new vault
-        skill.write_text("changed by its owner")
-        self.assertIn("already installed", self.run_ok("init"))  # an upgrade: kept as it is
-        self.assertEqual(skill.read_text(), "changed by its owner")
-        shutil.rmtree(skill.parent)
-        self.assertIn("skill senior-solution-architect: installed", self.run_ok("init"))  # an upgrade without it
-        self.assertTrue(skill.is_file())
 
     def sized_vault(self):
         self.new("feature", "Slot Booking")

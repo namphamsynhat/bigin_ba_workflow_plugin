@@ -309,9 +309,8 @@ Some steps give work to an agent, so a reader with a fresh context does it: `sig
 - If you cannot start `domain-researcher`, research the topic yourself by the rules in its file
   (`agents/domain-researcher.md`) and section 9.
 - If you cannot start `size-counter`, count the use case yourself by `skills/estimate/cosmic.md` and its `examples.md`.
-- `/bigin-ba:estimate` also starts a skill, `senior-solution-architect`, to read the code. It comes with this
-  plugin in `bundled-skills/`, and `bigin init` installs it in the person's own skills folder. If it is
-  missing, run `bigin init`; if that fails, do the reading yourself by `skills/estimate/architecture.md`, and say so.
+- `/bigin-ba:estimate` also starts a skill of this plugin, `solution`, to read the code. If you cannot start
+  it, read `skills/solution/SKILL.md` and follow it yourself.
 - If you gave work to forks or agents, their second readings are yours: when they return, run the
   named agent on every id they list, then fix what it finds.
 

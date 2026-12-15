@@ -19,7 +19,7 @@ total hours divided by total CFP. Do not copy a figure from a book or from anoth
 `complexity_factors` is what the size of a use case is multiplied by before the rate is applied:
 four values, for `low`, `medium`, `high` and `very-high`. The level says how hard the use case is to
 build in the product's code. `/bigin-ba:estimate` sets it from seven scored drivers
-(`skills/estimate/architecture.md`), with evidence from the code.
+(`skills/solution/scoring.md`), with evidence from the code.
 
 - Hours of a use case = CFP × the factor of its level × `hours_per_cfp`.
 - Empty, or not four values → the level is shown but every use case counts as 1.

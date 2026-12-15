@@ -47,7 +47,8 @@ Domain research uses web search; without it, facts come from the model's memory 
 | A new project, a new feature, or "what does the law say about …?" | `/bigin-ba:research` — the field's knowledge, with sources; `process` runs it for you. Give it a report you already have: `/bigin-ba:research <file>` |
 | Ready to review | `/bigin-ba:approve <feature>` — one session: answer by choice, read the review cards, decide |
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
-| "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, reads the code to say how hard each one is to build, and gives hours once your own past work gives a rate |
+| "How would we build this?" Before an estimate or a sprint | `/bigin-ba:solution <feature>` — reads the use cases next to the code: what is reused, what changes, what is new, the approach per use case, how hard each is, the decisions to make first |
+| "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, runs `solution` to say how hard each one is to build in the code, and gives hours once your own past work gives a rate |
 | Build an MVP to show the client | `/bigin-ba:handoff <feature>` — a folder your development plugin builds from |
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
 | Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
@@ -118,8 +119,8 @@ INDEX.md                  generated: everything that exists, and what is waiting
   or from `hours_per_cfp` in the plugin's `reference/estimate.md`, set once for every project. Always
   a range, never one number.
 - **The code counts.** The same size costs more where nothing alike exists yet. `/bigin-ba:estimate`
-  runs the `senior-solution-architect` skill (bundled; `/bigin-ba:setup` installs it) on the `codebase`
-  path of `bigin.md`: it scores each use case on seven drivers - reuse, reach, data, integration,
+  runs `/bigin-ba:solution` on the `codebase` path of `bigin.md`: it writes how each use case can be
+  built there, and scores it on seven drivers - reuse, reach, data, integration,
   logic, quality demands, state of the code - each with a `file:line`, and the level (`low` to
   `very-high`) multiplies the size by `complexity_factors`. The sheet also lists what the feature
   reuses and adds, the work no use case names, the decisions to make first and the risks.
@@ -133,10 +134,9 @@ INDEX.md                  generated: everything that exists, and what is waiting
 
 | Path | What |
 |------|------|
-| `skills/` | fourteen skills: `setup` `intake` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `estimate` |
+| `skills/` | fifteen skills: `setup` `intake` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `solution` `estimate` |
 | `agents/` | `signal-extractor` (reads one note) · `domain-researcher` (researches one topic of the field) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
-| `bundled-skills/` | `senior-solution-architect` (by Eric Andrade, MIT), which the estimate starts; `bigin init` copies it to `~/.claude/skills/` when it is not there |
 | `reference/estimate.md` | the team's hours per size point and its complexity factors, set once for every project |
 | `templates/` | one template per file type |
 | `bin/bigin` | a small Python helper: ids, file copies, checks, status, approval. No AI. `bigin --help` |

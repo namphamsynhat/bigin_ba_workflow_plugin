@@ -199,15 +199,18 @@ Story points, planning poker and throughput forecasts are left out.
 The estimate counted size from the text only, so two use cases of the same size got the same hours
 whatever the code looked like. Now it has a second step.
 
-- `/bigin-ba:estimate` runs the `senior-solution-architect` skill on the `codebase` path, once per
-  feature, by `skills/estimate/architecture.md`. Since 2.4.0 a copy of that skill (by Eric Andrade,
-  MIT) is in `bundled-skills/`. `bigin init`, so `/bigin-ba:setup` on a new vault or an old one,
-  copies it to `~/.claude/skills/` when it is not there, and never overwrites a copy that is. Setup
-  does not finish without it. It is installed there, not kept as a plugin skill, so its name stays
-  `senior-solution-architect` and a copy the person already has is the one that runs.
+- `/bigin-ba:estimate` runs `/bigin-ba:solution` on the `codebase` path, once per feature. Since
+  2.5.0 this is a skill of the plugin, so the team sees by its name what it does: it reads the use
+  cases next to the code and writes the technical approach. It can be run by hand before an
+  estimate. 2.3.0 called the outside skill `senior-solution-architect`, and 2.4.0 copied that skill
+  to `~/.claude/skills/` at setup; both are gone. Its way of working (discover first, one container
+  diagram, alternatives for every new technology) is kept in `skills/solution/SKILL.md`. Nothing
+  needs installing: the skill comes and upgrades with the plugin. A copy that 2.4.0 left in
+  `~/.claude/skills/senior-solution-architect` is no longer used and can be deleted.
 - Each use case is scored 0 to 2 on seven drivers, each with evidence. The total gives a level:
   `low`, `medium`, `high`, `very-high`. `bigin size UC-### --complexity <level>` records it in a new
   `Complexity` column, with the version, and marks it `(stale)` when the use case changes.
+- Each use case also gets its approach: three to seven lines, each naming where the work lands.
 - Hours = CFP × `complexity_factors` of the level × the rate. The factors are in
   `reference/estimate.md`: `[0.8, 1, 1.5, 2]`. **These four numbers are a first guess, not data.**
   Correct them from finished work. The learned rate is taken after the factor.

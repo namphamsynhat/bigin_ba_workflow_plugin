@@ -1,6 +1,6 @@
 ---
 name: estimate
-description: Sizes the use cases of a feature - approved or still in draft - by counting their steps, flows and COSMIC data movements, reads the product's code with the senior-solution-architect skill to say how hard each use case is to build there, keeps one estimate sheet per feature, and turns size and complexity into hours only from the team's own past work. Use for "estimate this feature", "how big is UC-003", "size the backlog", "what will this cost", before a quote or a sprint, or to record how long a use case really took.
+description: Sizes the use cases of a feature - approved or still in draft - by counting their steps, flows and COSMIC data movements, has the solution skill read the product's code to say how each use case can be built there and how hard it is, keeps one estimate sheet per feature, and turns size and complexity into hours only from the team's own past work. Use for "estimate this feature", "how big is UC-003", "size the backlog", "what will this cost", before a quote or a sprint, or to record how long a use case really took.
 argument-hint: "[feature slug | UC-### | omit for every feature]"
 ---
 
@@ -22,10 +22,12 @@ stands, and the report says what may still change.
 2. **Pick what to measure:** each use case with an empty `CFP` cell, or with `(stale)` after its
    version. Skip a use case with no steps yet, and say so. **Pick what to assess** the same way,
    from the `Complexity` cell.
-3. **Assess against the code.** If any use case is picked for it, read `architecture.md`, next to
-   this file, and follow it: start the `senior-solution-architect` skill with the Skill tool, on
-   the path in `codebase` of `bigin.md`, for the whole feature at once. It finds what the feature
-   reuses, what it must touch and what is new, and scores each use case on seven fixed drivers.
+3. **Assess against the code.** If any use case is picked for it, start the `bigin-ba:solution`
+   skill with the Skill tool, for the whole feature at once. It reads the use cases next to the
+   code at `codebase` of `bigin.md`, writes how each one can be built - what is reused, what
+   changes, what is new - scores each on seven fixed drivers, records the level with
+   `bigin size UC-### --complexity <level>` and writes `## Technical assessment` in the sheet.
+   Cannot start it → read `${CLAUDE_PLUGIN_ROOT}/skills/solution/SKILL.md` and follow it yourself.
    Start the agents of step 4 first, in the same message when you can, so both run together.
    Never show a `size-counter` agent the assessment, and do not look at a CFP before you score.
 4. **Measure.** Give each one to a `size-counter` agent, all in one message so they run together.
@@ -34,12 +36,10 @@ stands, and the report says what may still change.
    The agent counts by `cosmic.md` and the worked examples in `examples.md`, both next to this file.
 5. **Record.** For each result:
    - `bigin size UC-### --cfp <total>` writes the size and the version it was measured at.
-   - `bigin size UC-### --complexity <low | medium | high | very-high>` writes the level and the
-     version it was assessed at.
    - Put the agent's table in the sheet under `## Measurements`, as a block headed
      `### UC-###@<version> — <total> CFP`. Replace an older block of the same use case.
-   - Write `## Technical assessment` in the sheet as `architecture.md` section 5 shows, above
-     `## Measurements`.
+   - The level and `## Technical assessment` are already written by the solution skill. Check that
+     every assessed use case has its `Complexity` cell.
 6. **Report.** Run `bigin size <feature>` again and show its table and totals as they are:
    - the approved part and the not-approved part, each with its own total, never added together
    - for each draft, what may still change: its open questions, proposals and assumptions
@@ -60,7 +60,7 @@ The rate is learned from these rows. Ask for them when a feature is built; never
 
 - **Never give hours from your own judgement.** Hours are size, times the factor of the complexity
   level, times a rate. `bigin size` does the sum. The level comes from the scored drivers of
-  `architecture.md`, the factor from `complexity_factors` in the plugin's `reference/estimate.md`,
+  the solution skill, the factor from `complexity_factors` in the plugin's `reference/estimate.md`,
   and the rate from this vault's finished use cases (5 or more), or from `hours_per_cfp` in the
   same file, which the team sets once for every project from its own earlier work. No rate →
   report size and complexity only, and say what is missing.
