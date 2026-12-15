@@ -35,8 +35,11 @@ data flow, the patterns the code already follows. Leave the rest: its progress b
 set, its ADR files, and its rule to prefer decoupling. An estimate prices the code as it is, not as
 it should be. A refactor the feature cannot be built without is listed in section 5.
 
-The skill is not installed, or cannot be started → do the same reading yourself by this file, and
-end the report with `Assessed without senior-solution-architect`.
+The skill comes with this plugin, in `bundled-skills/`, and `/bigin-ba:setup` installs it. Not in
+your list of skills → run `bigin init` in the vault, which installs it, then read its `SKILL.md` at
+the path that command prints and follow it as if it had been started. Only when that fails too, do
+the same reading yourself by this file, and end the report with
+`Assessed without senior-solution-architect`.
 
 For each use case, find in the code:
 

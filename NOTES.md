@@ -200,8 +200,11 @@ The estimate counted size from the text only, so two use cases of the same size 
 whatever the code looked like. Now it has a second step.
 
 - `/bigin-ba:estimate` runs the `senior-solution-architect` skill on the `codebase` path, once per
-  feature, by `skills/estimate/architecture.md`. That skill is not part of this plugin: it must be
-  installed apart. Without it the same reading is done by the file, and the report says so.
+  feature, by `skills/estimate/architecture.md`. Since 2.4.0 a copy of that skill (by Eric Andrade,
+  MIT) is in `bundled-skills/`. `bigin init`, so `/bigin-ba:setup` on a new vault or an old one,
+  copies it to `~/.claude/skills/` when it is not there, and never overwrites a copy that is. Setup
+  does not finish without it. It is installed there, not kept as a plugin skill, so its name stays
+  `senior-solution-architect` and a copy the person already has is the one that runs.
 - Each use case is scored 0 to 2 on seven drivers, each with evidence. The total gives a level:
   `low`, `medium`, `high`, `very-high`. `bigin size UC-### --complexity <level>` records it in a new
   `Complexity` column, with the version, and marks it `(stale)` when the use case changes.

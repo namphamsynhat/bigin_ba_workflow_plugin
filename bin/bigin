@@ -791,6 +791,33 @@ def write_index(vault, docs):
 
 # ---------- commands ----------
 
+BUNDLED = PLUGIN_ROOT / "bundled-skills"  # skills of other authors that a step of this plugin starts
+
+
+def skills_home():
+    """Where a person's own skills live: every project of theirs reads them from here."""
+    given = os.environ.get("BIGIN_SKILLS")
+    return Path(given) if given else Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills"
+
+
+def install_skills():
+    """Copy each bundled skill that is not installed yet. Returns the report lines and whether all are in place.
+    A skill that is already there is never overwritten: the person may have changed it."""
+    lines, complete = [], True
+    for source in sorted(p for p in BUNDLED.glob("*") if (p / "SKILL.md").is_file()):
+        target = skills_home() / source.name
+        if (target / "SKILL.md").is_file():
+            lines.append(f"skill {source.name}: already installed at {target}")
+            continue
+        try:
+            shutil.copytree(source, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".DS_Store"))
+            lines.append(f"skill {source.name}: installed at {target} (start a new session if it is not listed)")
+        except OSError as err:
+            complete = False
+            lines.append(f"skill {source.name}: NOT installed ({err}). Copy {source} to {target} by hand.")
+    return lines, complete
+
+
 def cmd_init(args):
     vault = Path(args.dir or os.getcwd()).resolve()
     for folder in FOLDERS:
@@ -806,6 +833,10 @@ def cmd_init(args):
     write_index(vault, load(vault))
     print(f"vault ready at {vault}")
     print("created: " + (", ".join(made) or "nothing new (already set up)"))
+    lines, complete = install_skills()
+    print("\n".join(lines))
+    if not complete:
+        sys.exit(1)
 
 
 @contextlib.contextmanager

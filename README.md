@@ -118,7 +118,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
   or from `hours_per_cfp` in the plugin's `reference/estimate.md`, set once for every project. Always
   a range, never one number.
 - **The code counts.** The same size costs more where nothing alike exists yet. `/bigin-ba:estimate`
-  runs the `senior-solution-architect` skill (install it apart from this plugin) on the `codebase`
+  runs the `senior-solution-architect` skill (bundled; `/bigin-ba:setup` installs it) on the `codebase`
   path of `bigin.md`: it scores each use case on seven drivers - reuse, reach, data, integration,
   logic, quality demands, state of the code - each with a `file:line`, and the level (`low` to
   `very-high`) multiplies the size by `complexity_factors`. The sheet also lists what the feature
@@ -136,6 +136,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
 | `skills/` | fourteen skills: `setup` `intake` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `estimate` |
 | `agents/` | `signal-extractor` (reads one note) · `domain-researcher` (researches one topic of the field) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
+| `bundled-skills/` | `senior-solution-architect` (by Eric Andrade, MIT), which the estimate starts; `bigin init` copies it to `~/.claude/skills/` when it is not there |
 | `reference/estimate.md` | the team's hours per size point and its complexity factors, set once for every project |
 | `templates/` | one template per file type |
 | `bin/bigin` | a small Python helper: ids, file copies, checks, status, approval. No AI. `bigin --help` |
