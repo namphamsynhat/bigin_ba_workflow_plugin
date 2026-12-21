@@ -38,9 +38,11 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first (section 10 matters most h
    document or the client says we may not do with it.
 5. **Make the text copy.** Skills read the text copy, and quotes are checked against it.
    - A workbook (`.xlsx`, `.xlsm`): `bigin` made it. Open it and check it against the sheet names.
-   - Other files that are not plain text: convert with a tool that is installed, in this order:
-     `docling`, `markitdown`, `pdftotext -layout`. None → read it with the Read tool (a PDF: 20
-     pages per call) and write the text down. Never install a tool without asking the person.
+   - Other files that are not plain text: `bigin tools` lists the converters on this machine. Use
+     the first that is installed: `docling`, `markitdown`, `pdftotext -layout`. None → tell the
+     person and run the install command `bigin tools` gives for `markitdown`, as
+     `/bigin-ba:setup` does; ask before installing `docling`. Still none → read the file with
+     the Read tool (a PDF: 20 pages per call) and write the text down.
    - Word for word. Do not summarise, correct or reorder. Keep tables as tables, and keep page or
      section numbers, so a citation can name them.
    - A long document: one file per chapter, named by its number (`ch-21.md`). A very long one:

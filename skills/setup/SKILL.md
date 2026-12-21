@@ -36,7 +36,17 @@ Create the vault, then fill `bigin.md` with what the person tells you.
    - Web search, for `/bigin-ba:research`. Without it, domain facts come from the model's memory
      and are marked as such.
    A missing connection blocks nothing. `/bigin-ba:intake` also takes pasted text and files.
-5. Tell the person the next step: `/bigin-ba:intake`, and `/bigin-ba:library <file>` for documents
+5. Check the tools that turn a PDF or Word file into text for the library: run `bigin tools`. It
+   lists each tool as `ok` or `missing`, with the install command for this machine.
+   - `markitdown` or `pdftotext` missing → say which, then run the install command. Do not ask.
+   - `docling` missing → it is a large download. Install it only when the person says the project
+     has long PDF manuals with tables or scanned pages; ask this in the batch of step 2.
+   - Run `bigin tools` again and report what is installed. An install that fails blocks nothing:
+     give the error and the command, and go on. Never use `sudo` yourself: give the person the
+     command to run.
+   - Nothing to install with (no `uv`, `pipx`, `pip` or package manager) → say so. A workbook
+     needs no tool, and the library skill can still read a PDF page by page.
+6. Tell the person the next step: `/bigin-ba:intake`, and `/bigin-ba:library <file>` for documents
    the client already has, such as a template, a manual of the system in use, or a standard.
 
 ## Rules

@@ -295,6 +295,7 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin questions --alike [--feature slug or id]` | lists pairs of questions in one feature that may ask for the same decision |
 | `bigin assumptions [--owner client] [--feature slug or id]` | lists the assumptions a person has not confirmed yet, the costly ones first |
 | `bigin card <id or feature>` | the review card: summary, changes, questions, assumptions — only what a person must read |
+| `bigin tools` | the tools that turn a PDF or Word file into text, and how to install the missing ones |
 | `bigin trace <id or feature>` | what it uses and what uses it |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
 | `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |

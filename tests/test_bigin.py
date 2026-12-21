@@ -50,6 +50,13 @@ class VaultCase(unittest.TestCase):
         self.assertIn("Acme", (self.vault / "bigin.md").read_text())
         self.assertTrue((self.vault / "INDEX.md").exists())
 
+    def test_tools_lists_each_converter_with_its_install_command(self):
+        out = self.run_ok("tools")
+        for name in ("markitdown", "pdftotext", "docling"):
+            line = next(l for l in out.splitlines() if f" {name} " in l)
+            self.assertTrue(line.startswith("ok") or "install: " in line, line)
+        self.assertIn("of 3 installed", out)
+
     def test_new_gives_the_next_id(self):
         self.new("feature", "Slot Booking")
         first = self.new("uc", "Book a slot", "--feature", "slot-booking")

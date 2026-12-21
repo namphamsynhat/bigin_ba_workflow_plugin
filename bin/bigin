@@ -916,6 +916,36 @@ def cmd_init(args):
     print("created: " + (", ".join(made) or "nothing new (already set up)"))
 
 
+def cmd_tools(args):
+    """The outside tools that turn a PDF or Word file into text for the library, and how to get
+    the missing ones on this machine. A workbook needs none of them."""
+    def py(package):
+        if shutil.which("uv"):
+            return f"uv tool install '{package}'"
+        if shutil.which("pipx"):
+            return f"pipx install '{package}'"
+        return f"{Path(sys.executable).name} -m pip install --user '{package}'"
+
+    if shutil.which("brew"):
+        poppler = "brew install poppler"
+    elif shutil.which("apt-get"):
+        poppler = "sudo apt-get install -y poppler-utils"
+    elif shutil.which("dnf"):
+        poppler = "sudo dnf install -y poppler-utils"
+    else:
+        poppler = "install Poppler by hand (it holds pdftotext)"
+    tools = (("markitdown", "PDF, Word, PowerPoint to Markdown; small", py("markitdown[all]")),
+             ("pdftotext", "PDF to text that keeps the page layout; small", poppler),
+             ("docling", "PDF with tables, scanned pages; large download", py("docling")))
+    missing = 0
+    for name, what, install in tools:
+        found = shutil.which(name)
+        missing += not found
+        print(f"{'ok     ' if found else 'missing'} {name} — {what}"
+              + (f" — {found}" if found else f" — install: {install}"))
+    print(f"{len(tools) - missing} of {len(tools)} installed. A workbook (.xlsx) needs none of them.")
+
+
 @contextlib.contextmanager
 def locked(vault):
     """One writer at a time: two agents must not take the same id or rewrite the same table."""
@@ -2037,6 +2067,9 @@ def main():
     s = sub.add_parser("init", help="create the vault folders and config")
     s.add_argument("dir", nargs="?")
     s.set_defaults(fn=cmd_init)
+
+    s = sub.add_parser("tools", help="the tools that turn a PDF or Word file into text, and how to install the missing ones")
+    s.set_defaults(fn=cmd_tools)
 
     s = sub.add_parser("new", help="create a file from its template, with the next id")
     s.add_argument("kind", choices=[*KINDS, *NAMED])

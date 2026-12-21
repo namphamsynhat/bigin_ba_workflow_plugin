@@ -236,6 +236,10 @@ in: the client's Excel template, the manual of the system in use, the maker's fa
 - `bigin` writes the text copy of a workbook itself, from the standard library: sheets, cells,
   formulas, merged cells, input checks, named ranges. Other formats are converted by the skill with
   a tool that is installed (`docling`, `markitdown`, `pdftotext`), or read page by page.
+- 2.7.0: `bigin tools` lists these three tools as installed or missing, with the install command
+  for the machine (`uv`, then `pipx`, then `pip`; `brew`, `apt-get` or `dnf` for Poppler). Setup
+  installs `markitdown` and `pdftotext` when missing, without asking, and asks before `docling`
+  because it is a large download. Not tested: the install on Windows, on Linux, and of `docling`.
 - Rules section 10 keeps the two ways into a use case as they were. A `client` document gives
   signals. An `as-is` document is read when a feature needs it. An `authority` document gives
   `checked` domain facts. A citation holds our version: `REF-003@2 §21-51-00`.
