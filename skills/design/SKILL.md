@@ -21,6 +21,9 @@ steps marked **UX** below.
    Read the people too: the feature page (`How it works today`: the pain points), the domain brief
    `01-requirements/DOMAIN.md` (the people and where they work, where products like this fail), and
    the profile in `04-clients/` of the person who will review, if one exists.
+   Read the library cards whose `features:` name the feature (rules section 10): a form or
+   template of the client that a screen replaces or a file the system must produce gives the
+   fields, their order and their words. Name it on the screen: `REF-001@1 Defects`.
 2. **Create or open the design:** `bigin new ux "<Feature name>" --feature <slug>`, or the existing
    `UX-###` file.
 3. **UX — start from the people.** Fill `## Who uses it, and where` as [ux.md](ux.md) part 1 says.

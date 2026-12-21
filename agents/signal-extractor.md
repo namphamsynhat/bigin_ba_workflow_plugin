@@ -10,6 +10,17 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` section 4, then the note you wer
 `## Raw` blocks. If you were told a starting block, read from that block on. If a block links to a file in
 `00-inbox/files/`, that file is the source: read all of it, in parts if it is long.
 
+A block `· reference · REF-###` points at a document in `07-library/`. Open its card, then the text
+copy of the version the block names (the card's `## Files`; never the original file). What you take
+from it depends on the card's `kind`:
+
+- `client` — the client's own template, form or procedure. Read all of it. Each field, column or
+  required part is a `requirement` row; each input check, fixed list or stated condition is a `rule`
+  row. Quote the document's own words and say where in the `Signal` cell: "(sheet Defects, col F)".
+- `as-is` or `authority` — no rows. A manual or a standard is not a request. Name it under `Not read`
+  with the reason "background, read on demand".
+- The caller named the parts that changed in a new version → read only those parts.
+
 ## How to read
 
 1. Go block by block. Finding every claim matters most: a missed requirement is lost for good.

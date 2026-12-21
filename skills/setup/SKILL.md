@@ -36,7 +36,8 @@ Create the vault, then fill `bigin.md` with what the person tells you.
    - Web search, for `/bigin-ba:research`. Without it, domain facts come from the model's memory
      and are marked as such.
    A missing connection blocks nothing. `/bigin-ba:intake` also takes pasted text and files.
-5. Tell the person the next step: `/bigin-ba:intake`.
+5. Tell the person the next step: `/bigin-ba:intake`, and `/bigin-ba:library <file>` for documents
+   the client already has, such as a template, a manual of the system in use, or a standard.
 
 ## Rules
 

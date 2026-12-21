@@ -17,6 +17,10 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    **Read the domain** (rules section 9): the brief `01-requirements/DOMAIN.md`, and the domain pages
    whose `features:` name this feature. If `bigin status` has a `research` line for the feature,
    say so in your report; do not wait for it.
+   **Read the library** (rules section 10): the cards in `07-library/` whose `features:` name this
+   feature. Read the outline, then open the text copy of the part you need, never the whole
+   document. An `as-is` document tells you how it works today: write it on the feature page with
+   its place (`REF-002@1 §4.2`), and use it as the `why:` of an assumption before you ask.
    **Reread:** asked to "reread <feature>", with no signal waiting, read its use cases and rules
    again against the domain: name the law in each step it governs (step 4) and read as an expert
    (step 7). Change a draft as step 5 says. For an approved file, report what you would change.
@@ -77,6 +81,8 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
   or a second trigger, do not split it yourself and do not stop: write a question on it
   (`owner: team`) with the ways to split it as `Options:`.
 - A use case says what happens, not how it looks. No screens, buttons or colours.
+- A library document is cited after the source of a step, never alone: `INT-013 #2 · REF-001@1
+  Defects col F`. A field of the client's template lands on the entity page with that citation.
 - Domain knowledge never adds a use case, a step or a rule by itself. It names the law a step
   follows, gives the reason for an assumption, and shows what to ask.
 - A question on a design that names a use case (`ref: UC-003`) is design feedback: when it is

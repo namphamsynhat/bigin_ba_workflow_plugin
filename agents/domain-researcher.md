@@ -34,6 +34,11 @@ maybe a list of things the client stated about this topic. Read
 7. **Say what you could not find or read**: a paid standard, a page behind a login, a question with
    no good source.
 
+Given the path of a library card (`07-library/REF-###-*.md`): the client handed us this document,
+and it is the primary source. Read its outline, then the text copy of the parts that answer your
+questions, before you search. Cite it as `REF-003@<version> §<place>`, trust `checked`. Put nothing
+from it into a search.
+
 No web tool available → answer from what you know, mark every fact `memory`, and say so in the
 first line of your return.
 

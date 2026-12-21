@@ -13,6 +13,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md`, then the file you were given, t
   `${CLAUDE_PLUGIN_ROOT}/skills/design/ux.md`
 - always → the domain brief `01-requirements/DOMAIN.md` if it is filled, and each domain fact the
   file names (`DOM-002 #4`)
+- each library document the file names (`REF-002@1 §4.2`) → the card in `07-library/`, then that
+  part of its text copy
 - story → every use case and design in `built_from`, and the rules it lists
 
 Run `bigin check <file>` and `bigin trace <id>` to see broken links and what else depends on it.
@@ -27,6 +29,8 @@ Run `bigin check <file>` and `bigin trace <id>` to see broken links and what els
 5. **Summary:** the `## Summary` says something the details do not, or hides an assumption or a
    proposal that changes what a reader would expect. People approve from the summary: treat a wrong
    one as serious.
+   **Library** (rules section 10): the part the file names does not say what the file says; a
+   library document is the only source of a step; the file names an older version than the card.
 6. **Domain** (rules section 9): the file goes against a `checked` fact; a step names a law or
    standard that the fact it cites does not support; a domain fact is the only source of a step; a
    `memory` fact carries an assumption; or a question under `What an expert checks` in the brief

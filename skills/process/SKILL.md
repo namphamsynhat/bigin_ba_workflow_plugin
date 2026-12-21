@@ -17,6 +17,7 @@ needs a person is written down as a question and asked once, at the end.
 
    | Line starts with | Run |
    |------------------|-----|
+   | library | `/bigin-ba:library` — a filed document needs its text copy or its outline before anyone can read it |
    | extract | `/bigin-ba:extract` |
    | research | `/bigin-ba:research` — the field's knowledge, before the drafting that uses it |
    | draft | `/bigin-ba:draft` |
@@ -27,7 +28,7 @@ needs a person is written down as a question and asked once, at the end.
    | approve | nothing — name the features; a person runs `/bigin-ba:approve <feature>` |
    | design | `/bigin-ba:design` — with `design_from: draft`, this lists drafts that no open question holds too |
    | stories | `/bigin-ba:stories` |
-   | refresh | `/bigin-ba:design` or `/bigin-ba:stories` for the stale file |
+   | refresh | `/bigin-ba:design` or `/bigin-ba:stories` for the stale file; `/bigin-ba:library REF-###` for a line that names a library document |
 
 3. After an extract: for each client person who spoke in the new notes and has a profile in
    `04-clients/`, run `/bigin-ba:client-view build <person>` so the profile stays current.

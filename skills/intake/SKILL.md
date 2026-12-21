@@ -17,6 +17,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    |-------|----|
    | pasted text | capture it as one block |
    | a file path | `bigin new int "<short title>" --file <path>` copies it in. Do not retype a file |
+   | a reference document: a template or form of the client, a manual, a standard, a procedure | it is a document to look things up in, not a message (rules section 10). Capture how it arrived as a note (the email text, who, when), without `--file`. Then run `/bigin-ba:library <path>` with `--from INT-###`: it files the document and adds the block that points to it |
    | Jira key(s) | read [jira.md](jira.md) and follow it |
    | a meeting (name, date or link) | read [meetings.md](meetings.md) and follow it |
    | `sweep`, or nothing | pull what is new since the newest note: Jira ([jira.md](jira.md)), meetings ([meetings.md](meetings.md)), then email from the contacts in `bigin.md` with whichever mail tool is connected |
@@ -45,5 +46,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
   clear, ask the person once. This line is what lets `/bigin-ba:client-view` learn from the meeting.
 - List things the source points to but does not contain (a linked sheet, a file shown on screen)
   in `## Log` as `not captured: <what> — <how to get it>`.
+- A new revision of a document the library holds is not a new note with a file: `/bigin-ba:library`
+  files it as the next version of the same card.
 - Leave `## Signals`, `## Analysis` and `## Open questions` empty. They belong to extract.
 - Read-only: never mark mail as read, reply, or change a ticket.

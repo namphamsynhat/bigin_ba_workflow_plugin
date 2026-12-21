@@ -46,6 +46,7 @@ Domain research uses web search; without it, facts come from the model's memory 
 | Questions are waiting | `/bigin-ba:answer` — answer by choice; `process` starts it for you |
 | A new project, a new feature, or "what does the law say about …?" | `/bigin-ba:research` — the field's knowledge, with sources; `process` runs it for you. Give it a report you already have: `/bigin-ba:research <file>` |
 | Ready to review | `/bigin-ba:approve <feature>` — one session: answer by choice, read the review cards, decide |
+| The client sends a template, a manual or a standard | `/bigin-ba:library <file>` — files it with a card, a text copy and an outline; give it the next revision the same way |
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
 | "How would we build this?" Before an estimate or a sprint | `/bigin-ba:solution <feature>` — reads the use cases next to the code: what is reused, what changes, what is new, the approach per use case, how hard each is, the decisions to make first |
 | "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, runs `solution` to say how hard each one is to build in the code, and gives hours once your own past work gives a rate |
@@ -75,6 +76,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
 04-clients/               one profile per client person; reviews and rehearsal notes written as them
 05-handoff/               generated build packs, one folder per feature
 06-estimates/             one sheet per feature: the size and complexity of each use case, the technical assessment, the hours it took
+07-library/               REF-### — reference documents: the client's templates, manuals, standards; files/ holds each revision and its text copy
 ```
 
 ## How review works
@@ -105,6 +107,15 @@ INDEX.md                  generated: everything that exists, and what is waiting
   those questions of the work. A step names the law it follows. Domain knowledge is background: it
   is never the source of a step, and when it differs from what the client said, the client is asked.
   Turn it off with `domain_research: off` in `bigin.md`.
+- **Documents are kept whole, and read by part.** A template of the client, the manual of the
+  system in use or a maker's manual is not a message. `/bigin-ba:library` files it in
+  `07-library/`: a card (what it is, whose, which revision), the file with its hash, a text copy,
+  and an outline of where each part is. A workbook gets its text copy from `bigin`: sheets, cells,
+  formulas and input checks. Three kinds, three ways in: the client's own document gives signals;
+  a manual of today is read when a feature needs it; an outside body's document gives checked
+  domain facts. It is cited with its version (`REF-003@2 §21-51-00`), never alone as the source
+  of a step. A new revision becomes version 2, and `bigin status` lists what still names version 1.
+  A document we may not copy stays outside: the card records where it is and its hash.
 - **Design is made for the people, and talks back.** A design starts from who uses the screens and
   where, follows a short list of screen rules, and walks each flow as its actor: does it arrive, is
   every screen earned, does it fix what hurt? What the walk finds about the requirements goes back
@@ -134,7 +145,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
 
 | Path | What |
 |------|------|
-| `skills/` | fifteen skills: `setup` `intake` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `solution` `estimate` |
+| `skills/` | sixteen skills: `setup` `intake` `library` `extract` `research` `draft` `answer` `approve` `design` `stories` `handoff` `process` `ask` `client-view` `solution` `estimate` |
 | `agents/` | `signal-extractor` (reads one note) · `domain-researcher` (researches one topic of the field) · `spec-reviewer` (independent second reading) · `client-reviewer` (reads the work as one client person) · `size-counter` (counts the size of one use case) |
 | `reference/rules.md` | the one rulebook every skill and agent reads |
 | `reference/estimate.md` | the team's hours per size point and its complexity factors, set once for every project |

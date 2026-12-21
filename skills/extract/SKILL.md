@@ -17,6 +17,10 @@ so you file a row under the right feature and see when a source goes against the
 
 1. **Extract.** Give the note to the `signal-extractor` agent, one agent per note. It returns the
    signal rows. For a note with `extracted_through` set, it reads only the blocks after that one.
+   A block `· reference · REF-###` points at a library document (rules section 10). If `bigin status`
+   has a `library` line for that card, run `/bigin-ba:library REF-###` first. Tell the agent the
+   card's `kind`: a `client` document is read whole; an `as-is` or `authority` document gives no
+   rows. For a new version, the agent reads only what the card's `Revisions` row says changed.
 2. **File each row under a feature.** Read the pages in `01-requirements/features/`.
    - It fits a feature's described scope → that slug.
    - Nothing fits and it is clearly a new capability → `bigin new feature "<Name>"`, named in the
@@ -43,7 +47,8 @@ so you file a row under the right feature and see when a source goes against the
 6. **Write the questions** for every `question` and `conflict` row under `## Open questions` of the
    note. Group rows about one decision into one question. A gap the source does not raise is not asked
    here: draft sorts it later. First run `bigin questions --feature <slug>`: if it is already asked, do not ask it again.
-7. **Update the knowledge pages:** add new terms to `GLOSSARY.md`; add `as-is` and `pain` rows to the
+7. **Update the knowledge pages:** add each feature a filed document informs to its card's
+   `features:`; add new terms to `GLOSSARY.md`; add `as-is` and `pain` rows to the
    feature page's "How it works today", each with its source. A row that only informs, and asks for
    nothing to be built, is then done: set it to `recorded` with `Lands in` naming the page.
 8. **Close the note:** set `status: extracted`, `extracted_through` to the last block, add a `## Log` line.

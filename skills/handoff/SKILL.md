@@ -14,7 +14,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
 
 1. **Write the pack.** Run `bigin pack <feature>`. It copies the approved use cases, their rules, the
    entities, the design, the prototype and the feature's domain pages (`domain.md`: background for
-   the builder, not a requirement) into `05-handoff/<feature>/`, word for word, and lists the
+   the builder, not a requirement) and the cards of the library documents they name
+   (`references.md`; the files of the client's own templates go in `references/`) into `05-handoff/<feature>/`, word for word, and lists the
    open items. Never retype what it copies.
    - It leaves out a use case that is not approved or is held by an open question. Tell the person
      which, and why. To include one, they approve it first, or give a working answer at review.

@@ -6,8 +6,10 @@ It numbers files, checks links and statuses, and reports what is waiting.
 It never writes requirement content: that is the job of the skills.
 """
 import argparse
+import codecs
 import contextlib
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -15,6 +17,8 @@ import shutil
 import sys
 import time
 import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +32,7 @@ DESIGN = "02-design"
 STORIES = "03-stories"
 CLIENTS = "04-clients"
 HANDOFF = "05-handoff"
+LIBRARY = "07-library"  # reference documents: templates, manuals, standards (rules section 10)
 BRIEF = "DOMAIN.md"  # the domain brief: the one page of domain knowledge every skill reads
 
 # kind -> (id prefix, folder, template)
@@ -39,6 +44,7 @@ KINDS = {
     "ux": ("UX", DESIGN, "design.md"),
     "ep": ("EP", STORIES, "epic.md"),
     "us": ("US", STORIES, "story.md"),
+    "ref": ("REF", LIBRARY, "reference.md"),
 }
 NAMED = {  # kinds named by slug, not by number
     "feature": (f"{REQ}/features", "feature.md"),
@@ -47,11 +53,17 @@ NAMED = {  # kinds named by slug, not by number
 }
 FOLDERS = [INBOX, f"{INBOX}/files", f"{REQ}/features", f"{REQ}/use-cases",
            f"{REQ}/rules", f"{REQ}/entities", f"{REQ}/domain", DESIGN, f"{DESIGN}/prototypes", STORIES,
-           CLIENTS, f"{CLIENTS}/reviews"]
+           CLIENTS, f"{CLIENTS}/reviews", LIBRARY, f"{LIBRARY}/files"]
 
-ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US|DOM)-(\d{3,})\b")
+ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US|DOM|REF)-(\d{3,})\b")
 DOM_RE = re.compile(r"\bDOM-\d{3,}\b")
 FACT_REF_RE = re.compile(r"\b(DOM-\d{3,}) #(\d+)")  # one fact of a domain page, as a step or a reason names it
+BACKGROUND_RE = re.compile(r"\b(?:DOM|REF)-\d{3,}\b")  # knowledge a step may name, never its only source
+CITE_RE = re.compile(r"\b(REF-\d{3,})@(\d+)")  # a library document at one version, as a step or a fact names it
+LIBRARY_ID_RE = re.compile(r"\bREF-\d{3,}\b")
+FILED_RE = re.compile(r"^- v(\d+) · (.+) · sha256 ([0-9a-f]{12})\b", re.M)  # one line of a card's Files section
+REF_KINDS = {"client", "as-is", "authority"}  # whose document it is, and so how it may be used (rules section 10)
+STORES = {"vault", "outside"}
 TRUST = {"checked", "reported", "memory"}  # how far a domain fact may be relied on (rules section 9)
 BUILT_RE = re.compile(r"^(INT|UC|BR|UX|EP|US)-\d{3,}@\d+$")
 Q_RE = re.compile(r"^\s*[-*] \[([ xX])\] Q:\s*(.+)$")
@@ -77,6 +89,7 @@ STATUS = {
     "feature": {"proposed", "active", "built", "dropped"},
     "entity": {"current"},
     "domain": {"current", "removed"},
+    "reference": {"current", "withdrawn"},
     "use-case": {"draft", "approved", "removed"},
     "rule": {"draft", "approved", "removed"},
     "design": {"draft", "approved", "removed"},
@@ -164,6 +177,7 @@ def set_front(text, key, value):
 class Doc:
     def __init__(self, path, vault):
         self.path = path
+        self.vault = vault
         self.rel = path.relative_to(vault).as_posix()
         self.text = path.read_text(encoding="utf-8")
         self.meta, self.body = split_front(self.text)
@@ -286,12 +300,41 @@ class Doc:
                 text += (self.path.parent / name).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 self.unread.append(name)
+        for ref in sorted(set(LIBRARY_ID_RE.findall(text))):  # a block that points at a library document
+            copies = [f for f in sorted((self.vault / LIBRARY / "files" / ref).rglob("*")) if f.is_file() and is_text(f)]
+            if not copies:
+                self.unread.append(f"{ref} in the library: it has no text copy")
+            for f in copies:
+                text += "\n" + f.read_text(encoding="utf-8")
         return squash(text)
+
+    def filed(self):
+        """Lines of a library card's Files section: (version, the file's path or None when kept outside, hash)."""
+        out = []
+        for ver, what, digest in FILED_RE.findall(self.section("Files")):
+            link = re.search(r"\[(files/[^\]]+)\]\(", what)
+            out.append((int(ver), self.path.parent / link.group(1) if link else None, digest))
+        return out
+
+    def gaps(self):
+        """What a library card still needs before a skill can read the document."""
+        out = [] if self.meta.get("kind") else ["no kind"]
+        if len([l for l in self.section("Outline").splitlines() if l.startswith("|")]) < 3:
+            out.append("no outline")
+        mine = [f for ver, f, _ in self.filed() if ver == self.version()]
+        if self.meta.get("store") != "outside":
+            if not mine:
+                out.append(f"no file of version {self.version()}")
+            elif not any(f and f.is_file() and is_text(f) for f in mine):
+                out.append(f"no text copy of version {self.version()}")
+        return out
 
     def refs(self):
         """Every artifact id this file mentions, except its own."""
         head = self.text[:len(self.text) - len(self.body)]
         body = head + self.clean
+        if self.type == "reference":  # its outline holds the document's own words and numbers, not ours
+            body = head + self.section("Revisions")
         if self.type == "intake":  # its title, signals and analysis hold the client's words and ids, not ours
             body = " ".join([row["lands"] for row in self.signals()] + [r for q in self.questions() for r in q["refs"]])
         found = {m.group(0) for m in ID_RE.finditer(body)}
@@ -299,13 +342,33 @@ class Doc:
         return found
 
 
+def is_text(path):
+    """True when the file starts as plain UTF-8 text: a skill can read it and a quote can be checked in it."""
+    try:
+        with open(path, "rb") as f:
+            chunk = f.read(8192)
+        codecs.getincrementaldecoder("utf-8")().decode(chunk)
+        return b"\x00" not in chunk
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def digest_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:12]
+
+
+DEEP = [False]  # bigin check also compares each library file with its recorded hash; the hook does not: too slow
 SKIPPED = []  # files named like a document that load() could not read as one
 
 
 def load(vault):
     docs = []
     SKIPPED.clear()
-    for folder in (INBOX, REQ, DESIGN, STORIES):
+    for folder in (INBOX, REQ, DESIGN, STORIES, LIBRARY):
         for path in sorted((vault / folder).rglob("*.md")):
             if "files" in path.relative_to(vault / folder).parts[:-1]:
                 continue  # raw attachments are not vault documents
@@ -468,7 +531,7 @@ def check_doc(doc, ids, features):
     for ref in sorted(doc.refs()):
         if ref not in ids:
             err.append(f"mentions {ref}, which does not exist")
-    wanted = doc.meta.get("features", []) if doc.type in ("entity", "domain") else [doc.feature]
+    wanted = doc.meta.get("features", []) if doc.type in ("entity", "domain", "reference") else [doc.feature]
     for slug in filter(None, wanted):
         if slug not in features:
             err.append(f"feature '{slug}' has no page in {REQ}/features/")
@@ -495,10 +558,39 @@ def check_doc(doc, ids, features):
     if doc.type in ("use-case", "rule") and doc.status != "removed" and not doc.meta.get("sources"):
         warn.append("no sources: nobody asked for this in the inbox")
     if doc.type == "use-case" and doc.status != "removed":
-        alone = [s for s, src in doc.steps() if DOM_RE.search(src) and not re.search(r"INT-\d|assumed|proposed", src)]
+        alone = [s for s, src in doc.steps() if BACKGROUND_RE.search(src) and not re.search(r"INT-\d|assumed|proposed", src)]
         if alone:
-            warn.append(f"step(s) {', '.join(alone)} name only a domain fact as their source. Domain knowledge "
-                        "is not a request: name the signal too, or mark the step assumed (rules section 9)")
+            warn.append(f"step(s) {', '.join(alone)} name only a domain fact or a library document as their source. "
+                        "That is knowledge, not a request: name the signal too, or mark the step assumed "
+                        "(rules sections 9 and 10)")
+    for ref, ver in sorted(set(CITE_RE.findall(doc.clean))) if doc.type not in ("intake", "reference") else []:
+        card = ids.get(ref)
+        if card and int(ver) > card.version():
+            err.append(f"names {ref}@{ver}, but {ref} is at version {card.version()}")
+        elif card and card.status == "withdrawn":
+            warn.append(f"stale: names {ref}@{ver}, which was withdrawn")
+        elif card and int(ver) < card.version():
+            warn.append(f"stale: names {ref}@{ver}, but {ref} is now version {card.version()}: read what changed "
+                        "in its Revisions, then correct the text and the citation")
+    if doc.type == "reference":
+        kind, store = doc.meta.get("kind", ""), doc.meta.get("store", "vault")
+        if kind and kind not in REF_KINDS:
+            err.append(f"kind '{kind}' is not one of: {', '.join(sorted(REF_KINDS))}")
+        if store not in STORES:
+            err.append(f"store '{store}' is not one of: {', '.join(sorted(STORES))}")
+        if not doc.version():
+            err.append("version must be a whole number, 1 or more")
+        for ver, path, digest in doc.filed():
+            if path is None:
+                continue
+            name = path.relative_to(doc.path.parent).as_posix()
+            if not path.is_file():
+                err.append(f"lists {name}, which is not there")
+            elif DEEP[0] and digest_of(path) != digest:
+                err.append(f"{name} was changed after it was filed. A changed document is a new revision: restore "
+                           f"the file, then bigin attach {doc.id} <path> --revision \"<label>\"")
+        if doc.status == "current":
+            warn += [f"{gap}: /bigin-ba:library {doc.id}" for gap in doc.gaps()]
     if doc.type == "domain":
         for row in doc.facts():
             where = f"fact #{row['n']}"
@@ -649,6 +741,9 @@ def waiting(docs, vault=None):
     live = [d for d in docs if d.status not in ("removed", "withdrawn", "dropped")]
     steps = []
 
+    steps.append(("library — reference documents not ready to read (/bigin-ba:library)",
+                  [f"{d.id} {d.title}: {', '.join(d.gaps())}" for d in live if d.type == "reference" and d.gaps()]))
+
     raw = [f"{d.id} {d.title}" for d in live if d.type == "intake" and d.status == "raw"]
     steps.append(("extract — notes not read yet", raw))
 
@@ -740,6 +835,13 @@ def waiting(docs, vault=None):
                     and not replaced(d, ids)):
                 stale.append(f"{d.id} was built from {item}; {ref} is now "
                              + ("removed" if src.status == "removed" else f"version {src.version()}"))
+    for d in live:
+        for ref, ver in sorted(set(CITE_RE.findall(d.clean))) if d.type not in ("intake", "reference") else []:
+            card = ids.get(ref)
+            if card and (card.status == "withdrawn" or card.version() > int(ver)):
+                stale.append(f"{d.id} names {ref}@{ver}; {ref} is now "
+                             + ("withdrawn" if card.status == "withdrawn" else f"version {card.version()}")
+                             + f" (/bigin-ba:library {ref})")
     for readme in sorted((vault / HANDOFF).glob("*/README.md")) if vault else []:
         for item in pack_meta(readme).get("built_from", []):
             ref, _, ver = item.partition("@")
@@ -747,7 +849,7 @@ def waiting(docs, vault=None):
             if src and ver.isdigit() and src.version() > int(ver):
                 stale.append(f"build pack {readme.parent.name} holds {item}; {ref} is now version "
                              f"{src.version()} (bigin pack {readme.parent.name})")
-    steps.append(("refresh — built on an older version", stale))
+    steps.append(("refresh — built on an older version", stale))  # of a use case, or of a library document
     return steps
 
 
@@ -777,6 +879,12 @@ def render_index(docs, vault=None):
         for d in sorted(pages, key=lambda d: d.id):
             out.append(f"| [{d.id}]({d.rel.replace(' ', '%20')}) | {d.title} | {', '.join(d.meta.get('features', []))} "
                        f"| {len(d.facts()) or ''} | {d.status} |")
+    cards = [d for d in docs if d.type == "reference"]
+    if cards:
+        out += ["", "## Library", "", "| ID | Title | Kind | Revision | Version | Features | Status |", "|---|---|---|---|---|---|---|"]
+        for d in sorted(cards, key=lambda d: d.id):
+            out.append(f"| [{d.id}]({d.rel.replace(' ', '%20')}) | {d.title} | {d.meta.get('kind', '')} "
+                       f"| {d.meta.get('revision', '')} | {d.version() or ''} | {', '.join(d.meta.get('features', []))} | {d.status} |")
     notes = [d for d in docs if d.type == "intake"]
     out += ["", "## Inbox", "", "| ID | Title | Source | Date | Status | Signals |", "|---|---|---|---|---|---|"]
     for d in sorted(notes, key=lambda d: d.id, reverse=True):
@@ -843,8 +951,13 @@ def make_new(vault, args):
     kind, title = args.kind, " ".join(args.title.replace("|", "/").split())
     if not title:
         die("the title is empty")
-    if args.file and kind != "int":
-        die("--file is for intake notes only: bigin new int \"<Title>\" --file <path>")
+    if args.file and kind not in ("int", "ref"):
+        die("--file is for intake notes and library documents: bigin new int|ref \"<Title>\" --file <path>")
+    if kind != "ref" and (args.ref_kind or args.revision or args.source or args.outside):
+        die("--kind, --revision, --from and --outside are for library documents: bigin new ref \"<Title>\"")
+    if args.ref_kind and args.ref_kind not in REF_KINDS:
+        die(f"--kind must be one of: {', '.join(sorted(REF_KINDS))}")
+    note = need_note(docs, args.source) if args.source else None
     for name in args.file or []:
         if not Path(name).expanduser().is_file():
             die(f"{name}: no such file")
@@ -881,11 +994,208 @@ def make_new(vault, args):
         text = text.replace("{{" + key + "}}", value)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    if args.file:
+    if kind == "ref":
+        if args.ref_kind:
+            path.write_text(set_front(path.read_text(encoding="utf-8"), "kind", args.ref_kind), encoding="utf-8")
+        for line in file_reference(vault, path, args.file or [], args.revision, note, args.outside, first=True):
+            print(f"{values['id']} {line}")
+    elif args.file:
         for line in add_files(vault, path, args.file):
             print(f"{values['id']} {line}")
     write_index(vault, load(vault))
     print(f"{values['id']} {path.relative_to(vault).as_posix()}")
+
+
+def need_note(docs, note_id):
+    note = by_id(docs).get(note_id)
+    if not note or note.type != "intake":
+        die(f"{note_id}: no intake note with that id. Capture how the document arrived first: bigin new int \"<Title>\"")
+    return note
+
+
+def raw_block(text, kind, who, body):
+    """Add one block at the end of a note's Raw section. Returns (the new text, the block's name)."""
+    block = f"SRC-{len(re.findall(r'^### SRC-', COMMENT_RE.sub('', text), re.M)) + 1}"
+    at = [m.start() for m in re.finditer(r"^## Signals\s*$", text, re.M)]
+    if not at:
+        die("the note has no '## Signals' section")
+    return text[:at[-1]] + f"### {block} · {kind} · {who}\n\n{body}\n\n" + text[at[-1]:], block
+
+
+def add_lines(text, name, lines):
+    """Add lines at the end of one '## ' section."""
+    m = re.search(rf"^## {name}\s*$", text, re.M)
+    if not m:
+        die(f"the file has no '## {name}' section")
+    nxt = re.search(r"^## ", text[m.end():], re.M)
+    end = m.end() + nxt.start() if nxt else len(text)
+    return text[:end].rstrip("\n") + "\n" + "\n".join(lines) + "\n" + ("\n" + text[end:] if nxt else "")
+
+
+def col_no(name):
+    n = 0
+    for ch in name:
+        n = n * 26 + ord(ch) - 64
+    return n
+
+
+def col_name(n):
+    name = ""
+    while n:
+        n, r = divmod(n - 1, 26)
+        name = chr(65 + r) + name
+    return name
+
+
+def xlsx_text(path, max_rows=2000, max_cols=60):
+    """A workbook as Markdown: every sheet with its cells, formulas, merged cells and input checks.
+    Standard library only, so a client's template can be read and quoted with nothing to install."""
+    x = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+
+    def flat(value):
+        return " ".join(str(value).replace("|", "/").split())
+
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+
+        def part(name):
+            return ET.fromstring(z.read(name))
+
+        strings = (["".join(t.text or "" for t in si.iter(x + "t")) for si in part("xl/sharedStrings.xml").iter(x + "si")]
+                   if "xl/sharedStrings.xml" in names else [])
+        book = part("xl/workbook.xml")
+        targets = {r.get("Id"): r.get("Target", "") for r in part("xl/_rels/workbook.xml.rels")}
+        out = [f"# {path.name}", "",
+               "A text copy of the workbook, made by `bigin`. The workbook itself is the source. A formula shows as",
+               "`=formula → last value`. A date shows as Excel's day number. Charts, colours and macros are not shown."]
+        defined = [(d.get("name", ""), d.text or "") for d in book.iter(x + "definedName")]
+        if defined:
+            out += ["", "Named ranges:"] + [f"- {flat(n)} = {flat(t)}" for n, t in defined]
+        for sheet in book.iter(x + "sheet"):
+            target = targets.get(sheet.get(rid), "")
+            name = target.lstrip("/") if target.startswith("/") else "xl/" + target
+            out += ["", f"## Sheet: {flat(sheet.get('name', ''))}"
+                    + (" (hidden)" if sheet.get("state") in ("hidden", "veryHidden") else "")]
+            if name not in names:
+                out += ["", "Not a sheet of cells."]
+                continue
+            root = part(name)
+            merged = [m.get("ref", "") for m in root.iter(x + "mergeCell")]
+            if merged:
+                out += ["", "Merged cells: " + ", ".join(merged)]
+            checks = []
+            for v in root.iter(x + "dataValidation"):
+                given = [flat(e.text or "") for e in v if e.tag in (x + "formula1", x + "formula2")]
+                checks.append(f"- {v.get('sqref', '')} — {v.get('type', 'any')}"
+                              + (f" {v.get('operator')}" if v.get("operator") else "")
+                              + (": " + " and ".join(given) if given else ""))
+            if checks:
+                out += ["", "Input checks:"] + checks
+            rows = {}
+            for c in root.iter(x + "c"):
+                m = re.match(r"([A-Z]+)(\d+)$", c.get("r", ""))
+                if not m:
+                    continue
+                f, v, kind = c.find(x + "f"), c.find(x + "v"), c.get("t")
+                value = v.text if v is not None and v.text else ""
+                if kind == "s" and value.isdigit() and int(value) < len(strings):
+                    value = strings[int(value)]
+                elif kind == "inlineStr":
+                    value = "".join(t.text or "" for t in c.iter(x + "t"))
+                elif kind == "b":
+                    value = "TRUE" if value == "1" else "FALSE"
+                if f is not None and f.text:
+                    value = f"={f.text} → {value}"
+                if value != "":
+                    rows.setdefault(int(m.group(2)), {})[m.group(1)] = flat(value)
+            if not rows:
+                out += ["", "No cells."]
+                continue
+            last = max(col_no(c) for r in rows.values() for c in r)
+            shown = sorted(rows)[:max_rows]
+            if last > max_cols:  # too wide for a table: one line per cell
+                out += [""] + [f"- {c}{n}: {v}" for n in shown for c, v in sorted(rows[n].items(), key=lambda i: col_no(i[0]))]
+            else:
+                wide = [col_name(i) for i in range(1, last + 1)]
+                out += ["", "| | " + " | ".join(wide) + " |", "|---" * (len(wide) + 1) + "|"]
+                out += [f"| {n} | " + " | ".join(rows[n].get(c, "") for c in wide) + " |" for n in shown]
+            if len(rows) > max_rows:
+                out += ["", f"{len(rows) - max_rows} more rows are not shown."]
+    return "\n".join(out) + "\n"
+
+
+def file_reference(vault, card, files, label=None, note=None, outside=False, first=False):
+    """File a document in the library: copy it under the card's version, record its hash, make a text copy
+    of a workbook, and point the note that delivered it at the card. A label on an existing card starts a
+    new version. Returns the lines to print."""
+    text = card.read_text(encoding="utf-8")
+    meta = split_front(text)[0]
+    ref, ver = meta["id"], int(meta.get("version") or 1)
+    revise = bool(label) and not first
+    if revise:
+        ver += 1
+    folder = vault / LIBRARY / "files" / ref / f"v{ver}"
+    sources = [Path(name).expanduser().resolve() for name in files]
+    for src in sources:
+        if not src.is_file():
+            die(f"{src}: no such file")
+        if not outside and (folder / src.name).exists() and (folder / src.name).read_bytes() != src.read_bytes():
+            die(f"{ref} version {ver} already holds a different {src.name}. A changed document is a new "
+                f"revision: bigin attach {ref} <path> --revision \"<label>\"")
+    lines, made = [], []
+
+    def record(copy, what=""):
+        size = f"{len(copy.read_text(encoding='utf-8').splitlines())} lines" if is_text(copy) else "not plain text"
+        rel = copy.relative_to(card.parent).as_posix()
+        if f"[{rel}]" not in text:
+            lines.append(f"- v{ver} · [{rel}](<{rel}>) ({what}{size}) · sha256 {digest_of(copy)} · {today()}")
+            made.append(rel)
+
+    for src in sources:
+        if outside:
+            lines.append(f"- v{ver} · outside: {src} · sha256 {digest_of(src)} · {today()}")
+            made.append(f"outside: {src}")
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        copy = folder / src.name
+        if not copy.exists():
+            shutil.copyfile(src, copy)
+        record(copy)
+        if src.suffix.lower() in (".xlsx", ".xlsm"):
+            try:
+                (folder / (src.name + ".md")).write_text(xlsx_text(copy), encoding="utf-8")
+                record(folder / (src.name + ".md"), "text copy made by bigin, ")
+            except (zipfile.BadZipFile, KeyError, ET.ParseError, ValueError):
+                print(f"bigin: {src.name} could not be read as a workbook: no text copy was made", file=sys.stderr)
+    if lines:
+        text = add_lines(text, "Files", lines)
+    if label:
+        text = set_front(text, "revision", label)
+    if outside:
+        text = set_front(text, "store", "outside")
+    if note and not meta.get("received_from"):
+        text = set_front(text, "received_from", note.id)
+    if first or revise:
+        text = add_lines(text, "Revisions", [f"| {ver} | {(label or '').replace('|', '/')} | {today()} "
+                                             f"| {note.id if note else ''} | {'first copy' if first else ''} |"])
+    if revise:
+        text = set_front(text, "version", str(ver))
+        text = text.rstrip("\n") + f"\n- {today()} — version {ver}: revision {label}\n"
+    if text != card.read_text(encoding="utf-8"):
+        card.write_text(set_front(text, "updated", today()), encoding="utf-8")
+    out = [f"version {ver}"] + made
+    if note:  # new information enters through intake: the note that delivered it goes back to raw
+        body = note.path.read_text(encoding="utf-8")
+        rel = Path(os.path.relpath(card, note.path.parent)).as_posix()
+        body, block = raw_block(body, "reference", f"{ref} version {ver}",
+                                f"Filed in the library: [{ref} {meta.get('title', '')}](<{rel}>), version {ver}"
+                                + (f" (revision {label})" if label else "")
+                                + ". Read the document there: the card's outline says where each part is.")
+        body = set_front(set_front(body, "status", "raw"), "updated", today())
+        note.path.write_text(body.rstrip("\n") + f"\n- {today()} — added {block}: {ref} version {ver}\n", encoding="utf-8")
+        out.append(f"{note.id} {block}")
+    return out
 
 
 def add_files(vault, note, files):
@@ -909,13 +1219,8 @@ def add_files(vault, note, files):
             size = f"{len(copy.read_text(encoding='utf-8').splitlines())} lines"
         except UnicodeDecodeError:
             size = "not plain text - open it with the Read tool"
-        block = f"SRC-{len(re.findall(r'^### SRC-', COMMENT_RE.sub('', text), re.M)) + 1}"
-        entry = (f"### {block} · file · {src.name}\n\n"
-                 f"The full source, word for word: [files/{copy.name}](<files/{copy.name}>) ({size}).\n\n")
-        at = [m.start() for m in re.finditer(r"^## Signals\s*$", text, re.M)]
-        if not at:
-            die(f"{note.name} has no '## Signals' section")
-        text = text[:at[-1]] + entry + text[at[-1]:]
+        text, block = raw_block(text, "file", src.name, "The full source, word for word: "
+                                f"[files/{copy.name}](<files/{copy.name}>) ({size}).")
         made.append(f"{block} files/{copy.name}")
     if not made:
         return made
@@ -926,9 +1231,21 @@ def add_files(vault, note, files):
 
 def cmd_attach(args):
     vault = need_vault(args)
-    doc = by_id(load(vault)).get(args.id)
+    docs = load(vault)
+    doc = by_id(docs).get(args.id)
+    if doc and doc.type == "reference":
+        note = need_note(docs, args.source) if args.source else None
+        with locked(vault):
+            for line in file_reference(vault, doc.path, args.files, args.revision, note, args.outside):
+                print(f"{args.id} {line}")
+        write_index(vault, load(vault))
+        return
     if not doc or doc.type != "intake":
-        die(f"{args.id}: no intake note with that id")
+        die(f"{args.id}: no intake note or library document with that id")
+    if args.revision or args.source or args.outside:
+        die("--revision, --from and --outside are for library documents: bigin attach REF-### <path>")
+    if not args.files:
+        die("name the file to add")
     for line in add_files(vault, doc.path, args.files):
         print(f"{args.id} {line}")
     write_index(vault, load(vault))
@@ -993,7 +1310,7 @@ def cmd_status(args):
         if not feature:
             die(f"{args.feature}: no feature with that slug, and no file of a feature with that id")
         docs_view = [d for d in docs if feature in (d.id, d.feature)
-                     or (d.type == "domain" and feature in d.meta.get("features", []))
+                     or (d.type in ("domain", "reference") and feature in d.meta.get("features", []))
                      or (d.type == "intake" and any(row["feature"] == feature for row in d.signals()))]
     else:
         docs_view = docs
@@ -1073,6 +1390,7 @@ def cmd_assumptions(args):
 def cmd_check(args):
     vault = need_vault(args)
     docs = load(vault)
+    DEEP[0] = True
     results = check_all(docs)
     if args.file:  # an id or a path
         doc = by_id(docs).get(args.file)
@@ -1100,7 +1418,7 @@ def cmd_hook(_args):
     if not vault or vault not in written.parents or written.suffix != ".md" or written.name == INDEX:
         return
     rel = written.relative_to(vault).as_posix()
-    if not rel.startswith((INBOX, REQ, DESIGN, STORIES)):
+    if not rel.startswith((INBOX, REQ, DESIGN, STORIES, LIBRARY)):
         return
     docs = load(vault)
     write_index(vault, docs)
@@ -1598,6 +1916,25 @@ def cmd_pack(args):
     if designs:
         files["screens.md"] = ("the screens and flows of the design",
                                "\n---\n\n".join(note(d) + cut(d.clean, "Open questions", "Changelog") for d in designs))
+    named = {r for d in ucs + rules + entities + designs + pages for r in LIBRARY_ID_RE.findall(d.clean)}
+    cards = sorted((d for d in docs if d.type == "reference" and d.status == "current"
+                    and (d.id in named or slug in d.meta.get("features", []))), key=lambda d: d.id)
+    parts = []
+    for d in cards:
+        copied = []
+        if d.meta.get("kind") == "client":  # the client's own template or form: the builder needs the file itself
+            for ver, path, _ in d.filed():
+                if ver == d.version() and path and path.is_file():
+                    (out / "references" / d.id).mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, out / "references" / d.id / path.name)
+                    copied.append(f"`references/{d.id}/{path.name}`")
+        parts.append(cut(d.clean, "Files", "Not read", "Changelog").rstrip("\n") + "\n\n"
+                     + ("In this pack: " + ", ".join(copied) + ".\n" if copied else
+                        "The file is not in this pack. Ask the business analyst for the part you need.\n"))
+    if cards:
+        files["references.md"] = ("the documents the requirements name: the client's templates, manuals, "
+                                  "standards. What each is, its version, and where each part is",
+                                  "\n---\n\n".join(parts))
     used = ucs + rules + designs
     lines = ["# Open items", "",
              "The build may go on. These parts may still change: build them so they are easy to change.", "",
@@ -1706,12 +2043,19 @@ def main():
     s.add_argument("title")
     s.add_argument("--feature", help="feature slug")
     s.add_argument("--epic", help="EP-### (stories only)")
-    s.add_argument("--file", action="append", help="intake only: a source file to copy in, word for word")
+    s.add_argument("--file", action="append", help="int or ref: a source file to copy in, word for word")
+    s.add_argument("--kind", dest="ref_kind", help="ref only: client, as-is or authority")
+    s.add_argument("--revision", help="ref only: the issuer's own name for this revision, e.g. 'Rev 78'")
+    s.add_argument("--from", dest="source", metavar="INT-###", help="ref only: the note that delivered the document")
+    s.add_argument("--outside", action="store_true", help="ref only: do not copy the file; record where it is and its hash")
     s.set_defaults(fn=cmd_new)
 
-    s = sub.add_parser("attach", help="add source files to an existing intake note as new blocks")
+    s = sub.add_parser("attach", help="add source files to an intake note, or files or a new revision to a library document")
     s.add_argument("id")
-    s.add_argument("files", nargs="+")
+    s.add_argument("files", nargs="*")
+    s.add_argument("--revision", help="REF only: start a new version, under the issuer's name for the revision")
+    s.add_argument("--from", dest="source", metavar="INT-###", help="REF only: the note that delivered it")
+    s.add_argument("--outside", action="store_true", help="REF only: do not copy the file; record where it is and its hash")
     s.set_defaults(fn=cmd_attach)
 
     s = sub.add_parser("signal", help="change signal rows of an intake note")

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 BIGIN = Path(__file__).resolve().parent.parent / "bin" / "bigin"
@@ -680,7 +681,7 @@ class VaultCase(unittest.TestCase):
                   "| S2 | Member pays | Takes the fee | INT-001 #1 · DOM-001 #7 |")
         out = self.run_cmd("check").stdout
         self.assertIn("names DOM-001 #7, but DOM-001 has no fact #7", out)
-        self.assertIn("step(s) S1 name only a domain fact as their source", out)
+        self.assertIn("step(s) S1 name only a domain fact or a library document as their source", out)
         self.assertIn("Steps with no source at all - read these: S1", self.run_ok("card", "UC-001"))
         self.edit(uc, "| DOM-001 #1 |", "| assumed A1 · DOM-001 #1 |")
         self.edit(uc, "· DOM-001 #7", "· DOM-001 #2")
@@ -726,6 +727,115 @@ class VaultCase(unittest.TestCase):
         self.new("uc", "Cancel", "--feature", "slot-booking")
         self.edit(self.vault / "01-requirements/use-cases/UC-002-cancel.md", "| S1 | | | |", "| S1 | a | b | INT-001 #2 |")
         self.assertEqual(json.loads(self.run_ok("status", "--json"))["design"], [])
+
+
+    # ---------- the library ----------
+
+    def workbook(self, name="Defect report.xlsx", header="Reported by"):
+        main = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        path = self.vault.parent / name
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("xl/workbook.xml", f'<workbook {main} xmlns:r="http://schemas.openxmlformats.org/officeDocument/'
+                       '2006/relationships"><sheets><sheet name="Defects" sheetId="1" r:id="rId1"/></sheets></workbook>')
+            z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/'
+                       '2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+            z.writestr("xl/sharedStrings.xml", f"<sst {main}><si><t>{header}</t></si><si><t>Tail | reg</t></si></sst>")
+            z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {main}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c>'
+                       '<c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="C2"><f>A2+1</f><v>7</v></c></row></sheetData>'
+                       '<mergeCells><mergeCell ref="A4:C4"/></mergeCells><dataValidations><dataValidation type="list" '
+                       'sqref="B2:B9"><formula1>"Open,Closed"</formula1></dataValidation></dataValidations></worksheet>')
+        self.addCleanup(path.unlink, missing_ok=True)
+        return path
+
+    def outline(self, card):
+        self.edit(card, "|------|-------|-------|", "|------|-------|-------|\n| Defects | one row per defect | sheet Defects |")
+
+    def test_a_document_is_filed_in_the_library_with_a_text_copy(self):
+        note = self.new("int", "Anna sends the template")
+        out = self.run_ok("new", "ref", "Defect report template", "--kind", "client", "--file", str(self.workbook()),
+                          "--from", "INT-001", "--revision", "2026-11")
+        card = self.vault / "07-library/REF-001-defect-report-template.md"
+        self.assertIn("REF-001 INT-001 SRC-1", out)
+        self.assertTrue((self.vault / "07-library/files/REF-001/v1/Defect report.xlsx").is_file())
+        copy = (self.vault / "07-library/files/REF-001/v1/Defect report.xlsx.md").read_text()
+        for part in ("## Sheet: Defects", "| 1 | Reported by | Tail / reg |  |", "=A2+1 → 7", "Merged cells: A4:C4",
+                     '- B2:B9 — list: "Open,Closed"'):
+            self.assertIn(part, copy)
+        text = card.read_text()
+        for part in ("kind: client", "revision: 2026-11", "received_from: INT-001", "| 1 | 2026-11 |", "sha256 "):
+            self.assertIn(part, text)
+        self.assertIn("### SRC-1 · reference · REF-001 version 1", note.read_text())
+        self.assertIn("status: raw", note.read_text())
+        self.assertIn("REF-001 Defect report template: no outline", self.run_ok("status"))
+        self.outline(card)
+        self.assertNotIn("library —", self.run_ok("status"))
+        self.assertIn("| [REF-001](07-library/REF-001-defect-report-template.md) | Defect report template | client |",
+                      (self.vault / "INDEX.md").read_text())
+        # a quote from the document is checked against its text copy
+        self.add_signal(note, '| 1 | requirement | Keep who reported | SRC-1: "Reported by" | ? | question | |\n'
+                              '| 2 | requirement | Keep the station | SRC-1: "Station code" | ? | question | |')
+        self.assertIn("1 signal(s) whose quote is not in the source, word for word: #2", self.run_ok("check"))
+
+    def test_a_new_revision_makes_what_names_the_old_one_stale(self):
+        self.new("feature", "Slot Booking")
+        self.new("int", "Kickoff")
+        self.run_ok("new", "ref", "Template", "--kind", "client", "--file", str(self.workbook()))
+        card = self.vault / "07-library/REF-001-template.md"
+        self.outline(card)
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "| S1 | | | |", "| S1 | a | b | REF-001@1 col A |")
+        self.edit(uc, "sources: []", "sources: [INT-001]")
+        self.assertIn("step(s) S1 name only a domain fact or a library document", self.run_ok("check"))
+        self.edit(uc, "REF-001@1 col A", "INT-001 #1 · REF-001@1 col A")
+        self.assertNotIn("stale", self.run_ok("check"))
+        # the same name with other content is refused without a revision
+        changed = self.workbook(header="Raised by")
+        self.assertIn("already holds a different", self.run_cmd("attach", "REF-001", str(changed)).stderr)
+        out = self.run_ok("attach", "REF-001", str(changed), "--revision", "2026-12", "--from", "INT-001")
+        self.assertIn("REF-001 version 2", out)
+        self.assertTrue((self.vault / "07-library/files/REF-001/v2/Defect report.xlsx.md").is_file())
+        self.assertTrue((self.vault / "07-library/files/REF-001/v1/Defect report.xlsx").is_file())
+        self.assertIn("version: 2", card.read_text())
+        self.assertIn("| 2 | 2026-12 |", card.read_text())
+        self.assertIn("stale: names REF-001@1, but REF-001 is now version 2", self.run_cmd("check").stdout)
+        self.assertIn("UC-001 names REF-001@1; REF-001 is now version 2", "\n".join(
+            json.loads(self.run_ok("status", "--json"))["refresh"]))
+        self.edit(uc, "REF-001@1", "REF-001@3")
+        self.assertIn("names REF-001@3, but REF-001 is at version 2", self.run_cmd("check").stdout)
+
+    def test_a_filed_document_may_not_change_and_may_stay_outside(self):
+        self.run_ok("new", "ref", "Template", "--kind", "client", "--file", str(self.workbook()))
+        self.outline(self.vault / "07-library/REF-001-template.md")
+        self.assertNotIn("ERROR", self.run_ok("check"))
+        (self.vault / "07-library/files/REF-001/v1/Defect report.xlsx").write_bytes(b"edited")
+        self.assertIn("was changed after it was filed", self.run_cmd("check").stdout)
+        (self.vault / "07-library/files/REF-001/v1/Defect report.xlsx").unlink()
+        self.assertIn("which is not there", self.run_cmd("check").stdout)
+        manual = self.vault.parent / "manual.pdf"
+        manual.write_bytes(b"%PDF-1.7\x00\xff")
+        self.addCleanup(manual.unlink, missing_ok=True)
+        self.run_ok("new", "ref", "Maker manual", "--kind", "authority", "--file", str(manual), "--outside")
+        card = (self.vault / "07-library/REF-002-maker-manual.md").read_text()
+        self.assertIn("store: outside", card)
+        self.assertIn(f"- v1 · outside: {manual.resolve()} · sha256 ", card)
+        self.assertFalse((self.vault / "07-library/files/REF-002").exists())
+        self.assertIn("REF-002 Maker manual: no outline", self.run_ok("status"))
+        self.assertEqual(self.run_cmd("new", "ref", "X", "--kind", "manual").returncode, 2)
+        self.assertEqual(self.run_cmd("new", "uc", "X", "--revision", "1").returncode, 2)
+
+    def test_the_build_pack_carries_the_clients_template(self):
+        self.new("feature", "Slot Booking")
+        self.new("int", "Kickoff")
+        self.run_ok("new", "ref", "Template", "--kind", "client", "--file", str(self.workbook()), "--feature", "slot-booking")
+        self.outline(self.vault / "07-library/REF-001-template.md")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "| S1 | | | |", "| S1 | a | b | INT-001 #1 |")
+        self.run_ok("approve", "UC-001", "--by", "Nam")
+        self.run_ok("pack", "slot-booking")
+        pack = self.vault / "05-handoff/slot-booking"
+        self.assertTrue((pack / "references/REF-001/Defect report.xlsx").is_file())
+        self.assertIn("| Defects | one row per defect | sheet Defects |", (pack / "references.md").read_text())
+        self.assertIn("`references.md`", (pack / "README.md").read_text())
 
 
 class TemplateCase(unittest.TestCase):

@@ -7,7 +7,7 @@ version 1 stays on `main`, on the `v1` branch and in the `v1.14.0` release.
 
 | Version 1 | Version 2 |
 |-----------|-----------|
-| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 14 skills, 5 agents, 1 rulebook (`reference/rules.md`) |
+| 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 16 skills, 5 agents, 1 rulebook (`reference/rules.md`) |
 | A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,300-line script (`bin/bigin`): ids, file copies, checks, status, approval |
 | Rulebook copied into every project (`_bigin/`), with an upgrade skill | Rules stay in the plugin. A plugin update needs no project upgrade |
 | Signals kept twice (note table and feature Signal Log) | Signals kept once, on the intake note |
@@ -221,6 +221,45 @@ whatever the code looked like. Now it has a second step.
 - This steps back a little from "the adjustment factors of Use Case Points add little": those were
   generic project factors. These are per use case and tied to lines of code. Not yet checked against
   real hours.
+
+## The library (added 2026-12-21, 2.6.0)
+
+The vault had two places for a file: `00-inbox/files/` (a message, read whole into signals) and
+`01-requirements/domain/files/` (a research report). Neither fits a document people look things up
+in: the client's Excel template, the manual of the system in use, the maker's fault isolation manual.
+
+- `07-library/` holds one card per document (`REF-###`), and `files/REF-###/v1/` holds the document
+  and its text copy. `/bigin-ba:library` files it, makes the text copy and writes the outline.
+- `bigin new ref` and `bigin attach REF-###` copy the file, record a hash, and add a block to the
+  note that delivered it, so rule 8 (new information enters through intake) still holds.
+  `--outside` copies nothing and records where the file is: for a document we may not copy.
+- `bigin` writes the text copy of a workbook itself, from the standard library: sheets, cells,
+  formulas, merged cells, input checks, named ranges. Other formats are converted by the skill with
+  a tool that is installed (`docling`, `markitdown`, `pdftotext`), or read page by page.
+- Rules section 10 keeps the two ways into a use case as they were. A `client` document gives
+  signals. An `as-is` document is read when a feature needs it. An `authority` document gives
+  `checked` domain facts. A citation holds our version: `REF-003@2 §21-51-00`.
+- `bigin check` reports a filed file whose hash changed, a card that lists a missing file, a step
+  whose only source is a library document, and a citation of an older version. `bigin status` has a
+  `library` line (a card with no kind, no outline or no text copy) and lists old citations under
+  `refresh`. Quotes of a signal are checked against the text copy.
+- The build pack gets `references.md`, and the files of `client` documents.
+- An old vault: run `bigin init` once; it adds the folder and changes nothing else.
+
+Not tested on a real vault. Open points:
+
+- **How good a converted PDF is.** Secondary sources report that `docling` keeps tables far better
+  than `markitdown`; we did not measure it. Try both on one chapter of a real manual.
+- **The workbook copy** does not show dates as dates, charts, colours, macros, or the input checks
+  some newer workbooks keep in an extension part.
+- **Licence.** No source was found for the copying terms of a maker's manual. The skill files a
+  document marked proprietary with `--outside` unless a person says we may keep a copy. Check the
+  manual's front matter or the client's agreement.
+- **Size in git.** A large PDF in the vault makes the repository heavy. Use `--outside`, or Git LFS.
+- **A revision of a big manual.** The skill compares two text copies to say what changed. For a
+  manual of thousands of pages, use the maker's own list of changed pages where there is one.
+- The hash of each library file is compared by `bigin check`, not by the hook after every write:
+  hashing large files on every write would be slow.
 
 ## Left out on purpose
 

@@ -23,7 +23,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first (section 9 matters most he
    If `domain_research: off` is set in `bigin.md`, do nothing unless the person asked by name.
 2. **Read what we know.** `bigin.md` (About the project), the feature pages, `GLOSSARY.md`, the
    `## Analysis` of the intake notes, and the brief and domain pages that exist. Write down for
-   yourself: the field; the project's own case (country, kind of business, size, the rule set the
+   yourself: the library cards of kind `authority` and `as-is` (`07-library/`, rules section 10);
+   the field; the project's own case (country, kind of business, size, the rule set the
    client named); and every law, standard, document or product a source names, with its signal id.
 3. **Plan the topics.** A topic is 3 to 6 questions whose answers would change a use case or a screen.
 
@@ -38,6 +39,12 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first (section 9 matters most he
 4. **Research.** Give each topic to a `domain-researcher` agent: one agent per topic, all started in
    one message. Give it the topic, its questions, the project's own case, and what the client stated
    about the topic (each line with its signal id), to check. Cannot start the agent → rules section 8.
+
+   **A document in the library** (kind `authority`: a maker's manual, a standard the client gave
+   us): it is the primary source, so read it before the web. Open the card's outline, then the
+   text copy of the parts that answer the topic's questions, or give the agent the card's path to
+   do so. A fact read there is `checked`, and its `Source` is `REF-003@1 §<place>`. Nothing from the
+   document goes into a search.
 
    **A report file:** copy it into `01-requirements/domain/files/`. Read all of it, in parts if it
    is long. Its findings become facts by the same rules; `Source` names the source the report cites,

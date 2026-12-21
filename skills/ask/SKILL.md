@@ -14,6 +14,8 @@ Answer from the vault only, and show where each statement comes from.
    `Also called` names in `01-requirements/GLOSSARY.md`.
    - "What does X touch / what breaks if X changes" → `bigin trace <id or feature>`
    - "What is open / what are we waiting for" → `bigin questions` and `bigin status`
+   - "What does the manual / the template say" → the card in `07-library/`: its outline, then
+     the text copy of that part. Cite it as `(REF-002@1 §4.2)`
    - "Why" → the Changelog and the answered questions of the file, then the quote in the intake note
 2. **Read the sources**, not only the summaries. For what someone said, read the `## Raw` block.
 3. **Answer** in plain words, shortest useful form first. After each statement give its source:
@@ -26,5 +28,7 @@ Answer from the vault only, and show where each statement comes from.
   the gap from general knowledge.
 - A statement from a domain page (`DOM-002 #4`) or the domain brief is what the field knows, not
   what the client said. Say which it is, and give its trust.
+- A statement from a library document is what that document says, at that version. Say whose
+  document it is: the client's own, a manual of the system today, or an outside body's.
 - When two sources disagree, show both with their dates. Do not pick one.
 - Read-only. To record something new, use `/bigin-ba:intake`.
