@@ -27,5 +27,30 @@ The level is the total and nothing else. Do not move a use case up or down becau
 "feels" wrong: fix the score that is wrong, with its evidence. Do not read the CFP before scoring:
 size and complexity are two different things, and a big use case is not a hard one.
 
+## A change to a built use case
+
+Find in the code where the text in production is built. Then:
+
+- **The approach** names only what the change touches: the lines that differ, in the files that are there.
+- **Record** with the same command, `bigin size UC-### --complexity <level>`: for a change it
+  writes the level in the table `Changes to built use cases`.
+- **To test again.** List the built use cases and screens that share code or data with the change
+  and are not changed themselves. They are in no size: a person prices the regression test.
+- Live data that must be moved or filled in for the change is a row in `Work no use case names`.
+
+**Score the change, not the use case:** the same seven drivers, on what the change touches and
+nothing else. The use case as a whole was scored when it was built.
+
+- **Reuse** is 0 when the change follows the code that is there. It is 2 only when the change
+  itself brings a new kind of part.
+- **Data** is at least 1 when a table that holds live rows gets a new field, and 2 when rows that
+  exist must be changed or filled in.
+- **Reach** counts every other built use case that shares the code or the data being changed.
+- **Code state** is about the code the change goes through: 1 when it has no tests or nobody on
+  the team has worked in it, 2 when it cannot be changed safely. Name the file.
+
+A small change in code that is hard to read may score higher than the use case did. That is right:
+most of the work of a change is understanding what is there.
+
 A draft is scored as it stands. An open question is not scored; if its answer could change a
 driver, say which one under `Risks and unknowns`.

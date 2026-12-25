@@ -34,6 +34,13 @@ C4Container
 
 <one line: what makes this use case hard, or why it is not>
 
+#### UC-###@<version>, change from v<n> — <level> (<total>)
+
+<the same block for a change to a built use case: the approach and the scores of the change only>
+
+**To test again:** <the built use cases and screens that share code or data with the change and are
+not changed, each with the path they share> | none
+
 ### Work no use case names
 
 | Work | Why it is needed | Needed by | Evidence |

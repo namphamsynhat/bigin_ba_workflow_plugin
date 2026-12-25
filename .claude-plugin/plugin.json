@@ -1,6 +1,6 @@
 {
   "name": "bigin-ba",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "The development team's second brain. Captures client communication and Jira tickets, turns them into traced use cases, rules, designs and stories, and leaves every approval to a person.",
   "author": { "name": "Nam Pham" },
   "license": "UNLICENSED",

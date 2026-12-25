@@ -265,6 +265,62 @@ Not tested on a real vault. Open points:
 - The hash of each library file is compared by `bigin check`, not by the hook after every write:
   hashing large files on every write would be slow.
 
+## Change requests on what is live (added 2026-12-23, 2.8.0)
+
+The estimate counted a use case again as a whole when its version changed. For a use case that
+runs in production that prices the whole thing a second time. And when the client turned the quote
+down, the change was already written into the use case, with no way back but retyping.
+
+- `built_version` on a use case is the version in production. A person says so: `bigin built
+  <UC-### or feature>`. Recording the hours of an approved use case sets it too.
+- A built use case is left out of the hours. A newer version of it is a change: the `size-counter`
+  agent reads the text in production and the text now, and returns the data movements added,
+  changed and removed (COSMIC Measurement Manual, rule for the size of a change). The sheet keeps
+  both sizes: the whole use case after the change, and the change, in a table of its own.
+- A change has its own rate, `hours_per_cfp_change`, and a fixed part, `hours_per_change`, both in
+  `reference/estimate.md` and both empty at first. Empty → the rate of new work is used and the
+  report says the number is likely too low. Five finished changes with hours replace the setting.
+- `/bigin-ba:solution` scores the change only and lists the built use cases to test again.
+- `bigin` keeps the text of every approved version in `08-history/`: at approval, and for files
+  approved before this version on the next `bigin status`, `check` or `size`.
+- `bigin restore <id> --why …` takes a change out: the approved text comes back as a new version,
+  its approval stands, the file says `restored: v3 as v6`, and what was built from `@3` is not
+  stale. The text taken out is kept. The sheet keeps the row as `taken out`.
+- Why these choices: research on 2026-12-23 (COSMIC manual v4.0.2 and v5.0, the NESMA enhancement
+  guide, ISBSG medians, COCOMO II). Enhancement work took about 40% more hours per point than new
+  work in ISBSG data, and small tasks fit "a fixed part plus hours per point". No published factor
+  is copied into the plugin: the two settings are the team's to fill.
+- **Not tested on a real vault yet.** The CLI has tests; the skills were not run end to end.
+- **Limits.** A use case that was approved before 2.8.0 and already changed has no kept text:
+  `bigin built` says so and asks for the old text from git. `bigin restore` takes out everything
+  since the approved version: two change requests in one file, with one turned down, are taken
+  apart by hand, as the draft skill says. An entity page has no versions, so a field the change
+  added is taken off by hand. A changed movement counts 1 CFP whether the change is small or
+  large: this is the COSMIC rule, and the complexity level is what tells them apart.
+- Example 2 in `skills/estimate/examples.md` was titled 5 CFP with six movements in its table. The
+  title now says 6.
+
+### The history of an estimate (added 2026-12-25, 2.8.0)
+
+A use case that is not built yet also changes, and the sheet showed only its last count: 12 CFP at
+v1, then 19 at v3, with no word on what moved it.
+
+- `## Estimate history` in the sheet, written by `bigin size`: one line per use case and counted
+  version, never removed. Date, version, CFP, the gap to the count before, the movements added,
+  changed and removed, the hours of that day, and the Changelog lines between the two versions.
+  A second count of the same version corrects its line. A change to a built use case and a change
+  taken out by `bigin restore` get their line too.
+- `bigin size UC-### --cfp` keeps the text it counted in `08-history/`. The next count gives the
+  `size-counter` agent both texts, and `--added/--changed/--removed` are accepted for a use case
+  that is not built: they go to the history only. It is still priced as a whole.
+- A copy of a counted draft is replaced by the approved text when that version is approved, so
+  `bigin restore` never puts back a draft.
+- **Limits.** A sheet from before this has no history: the first line of each use case reads
+  `first count`. A use case counted before this has no kept text unless it was approved: its next
+  line shows the gap in the total without the movements. The hours in a line are those of the day
+  of the count, at that day's rate and complexity level: they are not recalculated.
+- **Not tested on a real vault.** The CLI has tests.
+
 ## Left out on purpose
 
 Tell me if any of these is needed; each can come back as one small skill.

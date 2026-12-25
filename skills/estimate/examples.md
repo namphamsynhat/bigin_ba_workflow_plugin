@@ -20,7 +20,7 @@ the mistake it corrects. Keep each example short, and keep the same layout.
 **Why it is wrong:** columns are fields of one data group, so they are one Exit. Opening a page
 moves no data.
 
-## Example 2 — create with two rules: 5 CFP
+## Example 2 — create with two rules: 6 CFP
 
 | Step | Actor does | System does |
 |------|------------|-------------|
@@ -83,6 +83,36 @@ recipient list.`
 **Too big (6):** a Read of users, a Read of teams and an Exit per kind of recipient.
 **Why it is wrong:** the text does not say them. Count what is written and list the doubt. The
 open question is the BA's to settle, and the count is made again when the use case changes.
+
+## Example 5 — a change to a built use case: 3 CFP changed, not 7
+
+Example 2 runs in production: 6 CFP. The client now asks:
+the member may add a second guest to a booking, and the limit message gets new wording.
+
+| Step | Actor does | System does |
+|------|------------|-------------|
+| S1 | Picks a free slot, fills in name, phone, note and **the guests**, and submits | Checks the slot is still free. Checks the customer has fewer than 2 active bookings. Saves the booking **and its guests** and marks the slot as taken. Shows "Booked". |
+| E2.1 | (customer already has 2 bookings) | Shows "**You have reached your limit of 2 bookings**" |
+
+| Process | Step | Type | Object of interest | Data moved | Change |
+|---------|------|------|--------------------|------------|--------|
+| FP1 Book a slot | S1 | E | Booking | slot, name, phone, note | same |
+| FP1 Book a slot | S1 | E | Guest | the guests | added |
+| FP1 Book a slot | S1 | R | Slot | is it still free | same |
+| FP1 Book a slot | S1 | R | Booking | the customer's active bookings | same |
+| FP1 Book a slot | S1 | W | Booking | the new booking | same |
+| FP1 Book a slot | S1 | W | Guest | the guests of the booking | added |
+| FP1 Book a slot | S1 | W | Slot | marked as taken | same |
+| FP1 Book a slot | S1, E1.1, E2.1 | X | Messages | "Booked" and both error messages | changed |
+
+`UC-002@3 — 8 CFP, 1 functional process · change from v2: 2 added + 1 changed + 0 removed = 3 CFP`
+`Check: 6 + 2 − 0 = 8`
+
+**Too big (8):** the whole use case counted again, because "the form changed".
+**Why it is wrong:** the six movements that are the same are built and run today. Only the two
+new ones and the changed message are work.
+**Too small (2):** the new message text left out as "only wording".
+**Why it is wrong:** the text of an error message is part of its Exit. A changed text is a changed movement.
 
 ## Typical sizes
 

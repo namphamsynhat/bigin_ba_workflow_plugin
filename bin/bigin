@@ -33,6 +33,7 @@ STORIES = "03-stories"
 CLIENTS = "04-clients"
 HANDOFF = "05-handoff"
 LIBRARY = "07-library"  # reference documents: templates, manuals, standards (rules section 10)
+HISTORY = "08-history"  # the text of each approved version, kept by bigin: a change is measured against it and can be taken out
 BRIEF = "DOMAIN.md"  # the domain brief: the one page of domain knowledge every skill reads
 
 # kind -> (id prefix, folder, template)
@@ -194,6 +195,11 @@ class Doc:
     def version(self):
         v = self.meta.get("version", "")
         return int(v) if str(v).isdigit() else 0
+
+    def same_text(self, ver):
+        """True when the file still holds the text of version `ver`: it is that version, or that version put back."""
+        m = re.match(r"v(\d+) as v(\d+)$", self.meta.get("restored", ""))
+        return str(ver) == str(self.version()) or bool(m and m.groups() == (str(ver), str(self.version())))
 
     def questions(self):
         """Every question in the file. state: open (no answer) · answered (answer not applied yet) · closed.
@@ -552,6 +558,9 @@ def check_doc(doc, ids, features):
             err.append(f"approved but has {len(hard)} unsettled question(s): set status to draft")
         if str(doc.version()) != doc.meta.get("approved_version", ""):
             err.append("changed after approval (version differs from approved_version): set status to draft")
+    built = doc.meta.get("built_version", "")
+    if built and not (built.isdigit() and 0 < int(built) <= doc.version()):
+        err.append(f"built_version '{built}' is not a version of this file: set it with `bigin built {doc.id}`")
     if doc.type in ("use-case", "story") and len(doc.section("Summary").split()) > SUMMARY_WORDS:
         warn.append(f"summary is {len(doc.section('Summary').split())} words (at most {SUMMARY_WORDS}): "
                     "it is what people read first")
@@ -606,7 +615,7 @@ def check_doc(doc, ids, features):
             continue
         ref, ver = item.split("@")
         src = ids.get(ref)
-        if src and src.version() > int(ver) and not replaced(doc, ids):
+        if src and src.version() > int(ver) and not src.same_text(ver) and not replaced(doc, ids):
             warn.append(f"stale: built from {item}, but {ref} is now version {src.version()}")
         if src and src.status == "removed" and not replaced(doc, ids):
             warn.append(f"stale: built from {ref}, which was removed")
@@ -831,7 +840,7 @@ def waiting(docs, vault=None):
         for item in d.meta.get("built_from", []):
             ref, _, ver = item.partition("@")
             src = ids.get(ref)
-            if (src and ver.isdigit() and (src.version() > int(ver) or src.status == "removed")
+            if (src and ver.isdigit() and ((src.version() > int(ver) and not src.same_text(ver)) or src.status == "removed")
                     and not replaced(d, ids)):
                 stale.append(f"{d.id} was built from {item}; {ref} is now "
                              + ("removed" if src.status == "removed" else f"version {src.version()}"))
@@ -846,7 +855,7 @@ def waiting(docs, vault=None):
         for item in pack_meta(readme).get("built_from", []):
             ref, _, ver = item.partition("@")
             src = ids.get(ref)
-            if src and ver.isdigit() and src.version() > int(ver):
+            if src and ver.isdigit() and src.version() > int(ver) and not src.same_text(ver):
                 stale.append(f"build pack {readme.parent.name} holds {item}; {ref} is now version "
                              f"{src.version()} (bigin pack {readme.parent.name})")
     steps.append(("refresh — built on an older version", stale))  # of a use case, or of a library document
@@ -893,7 +902,33 @@ def render_index(docs, vault=None):
     return "\n".join(out) + "\n"
 
 
+def kept_copy(vault, doc_id, ver):
+    return vault / HISTORY / f"{doc_id}@{ver}.md"
+
+
+def keep(vault, doc):
+    """Keep the text of this version of a file. A copy that holds approved text is never written over:
+    a copy made when a draft was counted gives way to the approved text of the same version."""
+    path = kept_copy(vault, doc.id, doc.version())
+    if path.exists() and (doc.status not in ("approved", "done")
+                          or re.search(r"^status:\s*(approved|done)\s*$", path.read_text(encoding="utf-8"), re.M)):
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(doc.text, encoding="utf-8")
+    return path
+
+
+def keep_approved(vault, docs):
+    """Keep the text of every approved version. A change to a built use case is measured against
+    it, and a change the client turns down is taken out by putting it back (bigin restore)."""
+    for d in docs:
+        if (d.type in APPROVABLE and d.status in ("approved", "done")
+                and str(d.version()) == d.meta.get("approved_version", "")):
+            keep(vault, d)
+
+
 def write_index(vault, docs):
+    keep_approved(vault, docs)
     (vault / INDEX).write_text(render_index(docs, vault), encoding="utf-8")
 
 
@@ -1344,6 +1379,7 @@ def cmd_status(args):
                      or (d.type == "intake" and any(row["feature"] == feature for row in d.signals()))]
     else:
         docs_view = docs
+    keep_approved(vault, docs)  # before a skill edits an approved file: status is the first thing it runs
     steps = waiting(docs_view, vault)
     if feature:  # keep only the signal lines of this feature
         steps = [(s, [l for l in lines if not s.startswith("draft") or l.startswith(feature + ":")])
@@ -1531,6 +1567,10 @@ def card_lines(doc, docs):
     if was:
         head += f" (version {was} was approved by {doc.meta.get('approved_by', '?')})"
     out = [head, ""]
+    built = doc.meta.get("built_version", "")
+    if built.isdigit() and not doc.same_text(built):
+        out += [f"Version {built} runs in production: this version is a change to it. Its text is kept in "
+                f"{HISTORY}/{doc.id}@{built}.md", ""]
     summary = doc.section("Summary")
     if not summary and doc.type == "rule":
         summary = next((l for l in doc.clean.splitlines() if l.strip() and not l.startswith("#")), "")
@@ -1619,6 +1659,12 @@ ESTIMATES = "06-estimates"
 MIN_HISTORY = 5  # finished use cases with hours needed before the vault's own rate is used
 KEPT = ("cfp", "at", "actual", "by")  # sheet cells the script never recounts: kept on refresh
 SHEET_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,})\b[^|\n]*((?:\|[^|\n]*){9,10})\|[ \t]*$", re.M)  # 9: a sheet from before 2.3.0
+CHANGES = "## Changes to built use cases"
+CHANGE_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,}) from v(\d+)\s*((?:\|[^|\n]*){11})\|[ \t]*$", re.M)
+CHANGE_KEPT = {"added": 1, "changed": 2, "removed": 3, "at": 5, "complexity": 6, "actual": 8, "by": 9, "outcome": 10}
+LOG = "## Estimate history"  # one line per use case and counted version: the count, the gap to the count before, and why
+LOG_ROW_RE = re.compile(r"^\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(UC-\d{3,})\s*((?:\|[^|\n]*){8})\|[ \t]*$", re.M)
+LOG_CELLS = ("version", "cfp", "difference", "added", "changed", "removed", "hours", "what")
 ASSESSED = "## Technical assessment"
 MEASURED = "## Measurements"
 LEVELS = ("low", "medium", "high", "very-high")  # how hard a use case is to build in this code (skills/solution/scoring.md)
@@ -1650,17 +1696,86 @@ def number(text):
 
 
 def read_sheet(path):
-    """(kept cells by use case id, the text from '## Measurements' on) of an estimate sheet."""
+    """(kept cells by use case id, the changes to built use cases in their order, the text from
+    '## Technical assessment' on) of an estimate sheet."""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        return {}, ""
+        return {}, [], ""
+    starts = [at for at in (text.find(f"\n{ASSESSED}"), text.find(f"\n{MEASURED}")) if at != -1]
+    head = text[:min(starts)] if starts else text
+    at = head.find(f"\n{CHANGES}")
     kept = {}
-    for m in SHEET_ROW_RE.finditer(text):
+    for m in SHEET_ROW_RE.finditer(head if at == -1 else head[:at]):
         cells = [c.strip() for c in m.group(2).split("|")[1:]]
         kept[m.group(1)] = dict(zip(KEPT, cells[-4:]), complexity=cells[-5] if len(cells) == 10 else "")
-    starts = [at for at in (text.find(f"\n{ASSESSED}"), text.find(f"\n{MEASURED}")) if at != -1]
-    return kept, text[min(starts) + 1:] if starts else ""
+    changes = []
+    for m in CHANGE_ROW_RE.finditer("" if at == -1 else head[at:]):
+        cells = [c.strip() for c in m.group(3).split("|")[1:]]
+        changes.append({"id": m.group(1), "from": m.group(2), **{k: cells[i] for k, i in CHANGE_KEPT.items()}})
+    return kept, changes, text[min(starts) + 1:] if starts else ""
+
+
+def read_log(path):
+    """The estimate history of a sheet, oldest line first."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    at = text.find(f"\n{LOG}")
+    if at == -1:
+        return []
+    ends = [x for x in (text.find(f"\n{ASSESSED}", at), text.find(f"\n{MEASURED}", at)) if x != -1]
+    return [dict(zip(LOG_CELLS, (c.strip() for c in m.group(3).split("|")[1:])), date=m.group(1), id=m.group(2))
+            for m in LOG_ROW_RE.finditer(text[at:min(ends)] if ends else text[at:])]
+
+
+def signed(n):
+    return ("+" if n > 0 else "") + fmt(n)
+
+
+def log_count(log, doc, size, counted=None):
+    """Write the line of this use case at its current version into the estimate history: the count, the gap
+    to the count before, the data movements behind the gap when they were counted, and the Changelog
+    lines in between. One line per version: a second count of the same version corrects its line."""
+    row = next((r for r in size["use_cases"] if r["id"] == doc.id), None)
+    if not row or row["cfp"] is None or row["stale"]:
+        return
+    ver, mine = f"v{doc.version()}", [e for e in log if e["id"] == doc.id]
+    entry = mine.pop() if mine and mine[-1]["version"] == ver else None
+    before = mine[-1] if mine else None
+    if not entry:
+        entry = {"id": doc.id, "version": ver, **dict.fromkeys(("added", "changed", "removed"), "")}
+        log.append(entry)
+    entry.update(counted or {})
+    was = number(before["cfp"]) if before else None
+    change = next((c for c in size["changes"] if c["id"] == doc.id and c["open"]), None)
+    hours = change["hours"] if change else row["hours"]
+    since = int(number(before["version"]) or 0) if before else 0
+    lines = [f"v{m.group(1)}: {m.group(2).strip()}" for l in doc.section("Changelog").splitlines()
+             for m in [re.match(r"- v(\d+)\b[^—]*—\s*(.+)$", l)]
+             if m and since < int(m.group(1)) <= doc.version() and not m.group(2).startswith("approved by")]
+    entry.update(date=today(), cfp=fmt(row["cfp"]),
+                 difference="first count" if was is None else signed(row["cfp"] - was),
+                 hours=("change: " if change else "") + f"{hours[1]} ({hours[0]} to {hours[2]})" if hours else "",
+                 what=("first count" if not before else "; ".join(lines) or "nothing in the Changelog").replace("|", "/"))
+
+
+def log_lines(log):
+    if not log:
+        return []
+    return ["", LOG, "",
+            "_One line each time a use case is counted at a new version: the count, the gap to the count before, the",
+            "data movements behind the gap, and what changed in the use case. Hours are those of the day of the count._", "",
+            "| Date | Use case | Version | CFP | Difference | Added | Changed | Removed | Hours | What changed |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+            *(f"| {e['date']} | {e['id']} | " + " | ".join(e[k] for k in LOG_CELLS) + " |" for e in log)]
+
+
+def change_cfp(change):
+    """The size of a change: its added, changed and removed data movements. None when none is recorded yet."""
+    parts = [number(change[k]) for k in ("added", "changed", "removed")]
+    return None if all(x is None for x in parts) else sum(x or 0 for x in parts)
 
 
 def complexity_of(cell):
@@ -1709,21 +1824,73 @@ def rate(vault):
                   "and hours_per_cfp is not set in the plugin's reference/estimate.md")
 
 
-def feature_size(vault, docs, slug, kept=None):
+def fixed_hours():
+    """(low, likely, high) hours every change costs whatever its size: reading the code, the regression
+    test, the release. hours_per_change in the settings; nothing set → no fixed part."""
+    given = sorted(numbers(settings().get("hours_per_change", [])))
+    return (given[0], sum(given) / len(given), given[-1]) if given else (0, 0, 0)
+
+
+def change_rate(vault):
+    """(low, likely, high) hours per changed CFP and where it comes from, or (None, why not).
+    A change to built code has its own rate: it is not the rate of new work."""
+    factor, fixed, past = factors(), fixed_hours()[1], []
+    for path in sorted((vault / ESTIMATES).glob("*.md")):
+        for c in read_sheet(path)[1]:
+            cfp, hours = change_cfp(c), number(c["actual"])
+            if cfp and hours:
+                past.append(max(hours - fixed, 0) / (cfp * factor.get(complexity_of(c["complexity"])[0] or "medium", 1)))
+    if len(past) >= MIN_HISTORY:
+        return (min(past), sum(past) / len(past), max(past)), f"this vault's {len(past)} finished changes"
+    given = sorted(numbers(settings().get("hours_per_cfp_change", [])))
+    if given:
+        return (given[0], sum(given) / len(given), given[-1]), "hours_per_cfp_change in the plugin's reference/estimate.md"
+    per_cfp, source = rate(vault)
+    if per_cfp:
+        return per_cfp, (f"the rate of new work ({source}), because {len(past)} of {MIN_HISTORY} finished changes have hours "
+                         "and hours_per_cfp_change is not set. A change to built code usually costs more per point")
+    return None, source
+
+
+def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
     """Everything `bigin size <feature>` reports, as one dict."""
     live = [d for d in docs if d.status not in ("removed", "withdrawn", "dropped")]
     if kept is None:
-        kept, _ = read_sheet(vault / ESTIMATES / f"{slug}.md")
-    rows, factor = [], factors()
+        kept, changes, _ = read_sheet(vault / ESTIMATES / f"{slug}.md")
+    if log is None:
+        log = read_log(vault / ESTIMATES / f"{slug}.md")
+    changes = [dict(c) for c in changes or []]
+    rows, factor, changing = [], factors(), {}
     for d in sorted((d for d in live if d.type == "use-case" and d.feature == slug), key=lambda d: d.id):
         row = size_of(d, docs)
         cells = kept.get(d.id, {})
         level, assessed_at = complexity_of(cells.get("complexity"))
+        built = d.meta.get("built_version", "")
+        # built: it runs in production as it is. change: it runs in production, and this text changes it
+        state = ("built" if d.same_text(built) else "change") if built.isdigit() else ""
         row.update(cfp=number(cells.get("cfp")), at=(cells.get("at") or "").split(" ")[0], actual=number(cells.get("actual")),
-                   by=cells.get("by", ""), complexity=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1))
-        row["stale"] = bool(row["cfp"] and row["at"] != f"v{row['version']}")
-        row["assess_again"] = bool(level and assessed_at != f"v{row['version']}")
+                   by=cells.get("by", ""), complexity=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1),
+                   state=state, built=built)
+        row["stale"] = bool(row["cfp"] and not d.same_text(row["at"][1:]))
+        row["assess_again"] = bool(level and state != "change" and not d.same_text(assessed_at[1:]))
         rows.append(row)
+        if state == "change":
+            if not any(c["id"] == d.id and not c["outcome"] for c in changes):
+                changes.append({"id": d.id, "from": built, **dict.fromkeys(CHANGE_KEPT, "")})
+            changing[d.id] = d
+    per_change, change_source = change_rate(vault)
+    fixed = fixed_hours()
+    for c in changes:
+        d = None if c["outcome"] else changing.get(c["id"])  # None: the change is closed, built or taken out
+        level, assessed_at = complexity_of(c["complexity"])
+        cfp, c["at"] = change_cfp(c), c["at"].split(" ")[0]
+        c.update(cfp=cfp, level=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1), open=bool(d),
+                 status=f"{d.status} v{d.version()}" if d else "", title=d.title if d else "",
+                 stale=bool(d and cfp is not None and not d.same_text(c["at"][1:])),
+                 assess_again=bool(d and level and not d.same_text(assessed_at[1:])),
+                 agreed=bool(d and d.status == "approved"))
+        c["hours"] = ([round(cfp * c["factor"] * r + f) for r, f in zip(per_change, fixed)]
+                      if d and cfp and per_change else None)
     own = [d for d in live if d.feature == slug or slug in d.meta.get("features", [])]
     stories = [d for d in own if d.type == "story"]
     counts = {
@@ -1736,9 +1903,12 @@ def feature_size(vault, docs, slug, kept=None):
         "scenarios": sum(len(re.findall(r"^\s*Scenario:", d.clean, re.M)) for d in stories),
     }
     per_cfp, source = rate(vault)
+    for r in rows:  # to build as a whole: what runs in production has no hours, and a change has its own
+        r["hours"] = [round(r["cfp"] * r["factor"] * x) for x in per_cfp] if per_cfp and r["cfp"] and not r["state"] else None
     groups = {}
-    for name, part in (("approved", [r for r in rows if r["status"] == "approved"]),
-                       ("not approved", [r for r in rows if r["status"] != "approved"])):
+    whole = [r for r in rows if not r["state"]]  # to build as a whole: not in production yet
+    for name, part in (("approved", [r for r in whole if r["status"] == "approved"]),
+                       ("not approved", [r for r in whole if r["status"] != "approved"])):
         cfp = sum(r["cfp"] or 0 for r in part)
         adjusted = round(sum((r["cfp"] or 0) * r["factor"] for r in part), 1)  # size after complexity
         groups[name] = {"use_cases": len(part), "steps": sum(r["steps"] for r in part),
@@ -1746,8 +1916,13 @@ def feature_size(vault, docs, slug, kept=None):
                         "not_measured": [r["id"] for r in part if not r["cfp"]],
                         "not_assessed": [r["id"] for r in part if not r["complexity"]],
                         "hours": [round(adjusted * x) for x in per_cfp] if per_cfp and cfp else None}
+    in_production = [r for r in rows if r["state"] == "built"]
     return {"feature": slug, "use_cases": rows, "totals": groups, "counts": counts,
+            "built": {"use_cases": len(in_production), "cfp": sum(r["cfp"] or 0 for r in in_production)},
+            "changes": changes, "history": log,
             "rate": [round(x, 2) for x in per_cfp] if per_cfp else None, "rate_from": source,
+            "change_rate": [round(x, 2) for x in per_change] if per_change else None, "change_rate_from": change_source,
+            "hours_per_change": [round(x, 2) for x in fixed] if any(fixed) else None,
             "complexity_factors": factor or None}
 
 
@@ -1762,8 +1937,22 @@ def size_lines(size):
     for r in size["use_cases"]:
         at = r["at"] + (" (stale)" if r["stale"] else "")
         level = f"{r['complexity']} {r['assessed_at']}".strip() + (" (stale)" if r["assess_again"] else "")
-        out.append(f"| {r['id']} {r['title']} | {r['status']} v{r['version']} | {r['steps']} | {r['flows']} "
+        state = {"built": " · built", "change": f" · changes v{r['built']}"}.get(r["state"], "")
+        out.append(f"| {r['id']} {r['title']} | {r['status']} v{r['version']}{state} | {r['steps']} | {r['flows']} "
                    f"| {r['rules']} | {may_change(r)} | {level} | {fmt(r['cfp'])} | {at} | {fmt(r['actual'])} | {r['by']} |")
+    changes = size["changes"]
+    if changes:
+        out += ["", CHANGES, "",
+                "_A use case that runs in production is not built again. Only its change is sized: the data movements",
+                "added, changed and removed. The CFP column above is the size of the whole use case after the change._", "",
+                "| Change | Status | Added | Changed | Removed | Change CFP | Counted at | Complexity | Hours | Actual hours | Built by | Outcome |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for c in changes:
+            at = c["at"] + (" (stale)" if c["stale"] else "")
+            level = f"{c['level']} {c['assessed_at']}".strip() + (" (stale)" if c["assess_again"] else "")
+            hours = f"{c['hours'][1]} ({c['hours'][0]} to {c['hours'][2]})" if c["hours"] else ""
+            out.append(f"| {c['id']} from v{c['from']} | {c['status']} | {c['added']} | {c['changed']} | {c['removed']} "
+                       f"| {fmt(c['cfp'])} | {at} | {level} | {hours} | {c['actual']} | {c['by']} | {c['outcome']} |")
     out += ["", "## Totals", ""]
     for name, g in size["totals"].items():
         if not g["use_cases"]:
@@ -1781,6 +1970,30 @@ def size_lines(size):
         if g["not_assessed"]:
             line += f". Complexity not assessed, counted as medium: {some(g['not_assessed'])}"
         out.append(line + ("" if name == "approved" else ". The requirement is not agreed yet: this part may change."))
+    if size["built"]["use_cases"]:
+        out.append(f"- **In production:** {size['built']['use_cases']} use case(s)"
+                   + (f", {fmt(size['built']['cfp'])} CFP" if size["built"]["cfp"] else "") + " — built, not in the hours")
+    for name, part in (("agreed", [c for c in changes if c["open"] and c["agreed"]]),
+                       ("not agreed yet", [c for c in changes if c["open"] and not c["agreed"]])):
+        if not part:
+            continue
+        line = f"- **Changes, {name}:** {len(part)} to built use case(s)"
+        counted = [c for c in part if c["cfp"]]
+        if counted:
+            cfp = sum(c["cfp"] for c in counted)
+            adjusted = round(sum(c["cfp"] * c["factor"] for c in counted), 1)
+            line += f", {fmt(cfp)} CFP changed" + (f" ({fmt(adjusted)} after complexity)" if adjusted != cfp else "")
+        priced = [c["hours"] for c in part if c["hours"]]
+        if priced:
+            low, likely, high = (sum(h[i] for h in priced) for i in range(3))
+            line += f" — about {likely} hours, from {low} to {high}"
+        todo = [c["id"] for c in part if c["cfp"] is None or c["stale"]]
+        if todo:
+            line += f". Change not counted, or counted before the last edit: {some(todo)} (/bigin-ba:estimate)"
+        unassessed = [c["id"] for c in part if not c["level"]]
+        if unassessed:
+            line += f". Complexity not assessed, counted as medium: {some(unassessed)}"
+        out.append(line + ("" if name == "agreed" else ". If the client turns a change down, take it out: bigin restore <UC>."))
     c = size["counts"]
     out.append(f"- **Also in the feature:** {c['rules']} rule(s), {c['entities']} entity(ies) with {c['fields']} "
                f"field(s), {c['screens']} screen(s), {c['stories']} story(ies) with {c['scenarios']} scenario(s)")
@@ -1789,6 +2002,16 @@ def size_lines(size):
         out.append(f"- **Rate:** {likely} hours per CFP, from {low} to {high} ({size['rate_from']})")
     else:
         out.append(f"- **Rate:** {size['rate_from']}")
+    if any(c["open"] for c in changes):
+        if size["change_rate"]:
+            low, likely, high = size["change_rate"]
+            line = f"- **Rate for changes:** {likely} hours per changed CFP, from {low} to {high}"
+            if size["hours_per_change"]:
+                low, likely, high = size["hours_per_change"]
+                line += f", plus {fmt(likely)} hours for every change" + (f" ({fmt(low)} to {fmt(high)})" if low != high else "")
+            out.append(f"{line} ({size['change_rate_from']})")
+        else:
+            out.append(f"- **Rate for changes:** {size['change_rate_from']}")
     if size["complexity_factors"]:
         out.append("- **Complexity:** the size is multiplied by " + ", ".join(
             f"{fmt(v)} for {k}" for k, v in size["complexity_factors"].items()) + " (complexity_factors in the plugin's reference/estimate.md)")
@@ -1800,26 +2023,38 @@ def size_lines(size):
     again = [r["id"] for r in size["use_cases"] if r["assess_again"]]
     if again:
         out.append(f"- **Assess again:** {some(again)} changed after the technical assessment (/bigin-ba:estimate)")
-    return out
+    return out + log_lines(size["history"])
 
 
-def write_sheet(vault, docs, slug, kept_update=None):
-    """Write 06-estimates/<slug>.md again: fresh counts, the kept cells and the measurements as they were."""
+def write_sheet(vault, docs, slug, kept_update=None, change_update=None, counted=None):
+    """Write 06-estimates/<slug>.md again: fresh counts, the kept cells and the measurements as they were.
+    change_update is (use case id, the version in production, cells) for the open change of that use case.
+    The use case of kept_update gets its line in the estimate history; counted is its added, changed and removed."""
     path = vault / ESTIMATES / f"{slug}.md"
-    kept, tail = read_sheet(path)
-    if kept_update:
+    kept, changes, tail = read_sheet(path)
+    log, logged = read_log(path), by_id(docs).get(kept_update[0]) if kept_update else None
+    if kept_update and kept_update[1]:
         doc_id, cells = kept_update
         kept.setdefault(doc_id, dict.fromkeys((*KEPT, "complexity"), "")).update(cells)
+    if change_update and change_update[2]:
+        doc_id, built, cells = change_update
+        row = next((c for c in changes if c["id"] == doc_id and not c["outcome"]), None)
+        if not row:
+            row = {"id": doc_id, "from": built, **dict.fromkeys(CHANGE_KEPT, "")}
+            changes.append(row)
+        row.update(cells)
     feature = by_id(docs).get(slug)
     path.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(2):  # twice: the rate is read from the sheets, this one included
-        size = feature_size(vault, docs, slug, kept)
+        size = feature_size(vault, docs, slug, kept, changes, log)
+        if logged:
+            log_count(log, logged, size, counted)
         path.write_text("\n".join([
             "---", "type: estimate", f"feature: {slug}", f"updated: {today()}", "---", "",
             f"# Size and estimate: {feature.title if feature else slug}", "",
             "_Written by `bigin size`. The counts are made again on every run. The Complexity column, the last four",
-            f"columns and everything from `{ASSESSED}` on are kept: change the cells with",
-            "`bigin size <UC> --complexity/--cfp/--actual/--by`._", "",
+            f"columns, the rows under `{CHANGES}` and `{LOG}`, and everything from `{ASSESSED}` on are kept: change the cells with",
+            "`bigin size <UC> --complexity/--cfp/--added/--changed/--removed/--actual/--by`._", "",
             *size_lines(size), "",
             tail.rstrip() or f"{ASSESSED}\n\n<!-- Written by /bigin-ba:estimate: how the feature meets the code, the "
                              f"complexity of each use case with its reasons, and the work no use case names. -->\n\n"
@@ -1836,12 +2071,14 @@ def cmd_size(args):
     target = ids.get(args.target) if args.target else None
     if args.target and not target:
         die(f"{args.target}: no feature with that slug, and no file with that id")
-    setting = {k: v for k, v in (("cfp", args.cfp), ("actual", args.actual), ("by", args.by),
-                                 ("complexity", args.complexity)) if v is not None}
+    setting = {k: v for k, v in (("cfp", args.cfp), ("actual", args.actual), ("by", args.by), ("complexity", args.complexity),
+                                 ("added", args.added), ("changed", args.changed), ("removed", args.removed)) if v is not None}
+    keep_approved(vault, docs)
     if setting:
         if not target or target.type != "use-case":
-            die("--complexity, --cfp, --actual and --by change one use case: give its id, e.g. bigin size UC-003 --cfp 23")
-        for key in ("cfp", "actual"):
+            die("--complexity, --cfp, --added, --changed, --removed, --actual and --by change one use case: "
+                "give its id, e.g. bigin size UC-003 --cfp 23")
+        for key in ("cfp", "actual", "added", "changed", "removed"):
             if key in setting and number(setting[key]) is None:
                 die(f"--{key} takes a number")
         if "complexity" in setting:
@@ -1849,11 +2086,35 @@ def cmd_size(args):
             if level not in LEVELS:
                 die(f"--complexity takes one of: {', '.join(LEVELS)}")
             setting["complexity"] = f"{level} v{target.version()}"
+        built, now = target.meta.get("built_version", ""), str(target.version())
+        change = built.isdigit() and not target.same_text(built)  # it runs in production, and this text changes it
+        agreed = target.status == "approved" and target.meta.get("approved_version", "") == now
+        counted = {k: setting.pop(k) for k in ("added", "changed", "removed") if k in setting}
+        sheet = vault / ESTIMATES / f"{target.feature}.md"
+        earlier = (not target.same_text(read_sheet(sheet)[0].get(target.id, {}).get("at", "").split(" ")[0][1:] or now)
+                   or any(e["id"] == target.id and e["version"] != f"v{now}" for e in read_log(sheet)))
+        if counted and not change and not earlier:  # not built: the gap to the count of an earlier version
+            die(f"{target.id} has no count of an earlier version and is not a change to a built use case: there is "
+                f"nothing to compare with. If it runs in production, say so first: bigin built {target.id}")
+        main, cells, note = {}, dict(counted) if change else {}, ""
+        if counted and change:
+            cells["at"] = f"v{now}"
+        if "cfp" in setting or counted:
+            keep(vault, target)  # the next count of this use case is compared with this text
         if "cfp" in setting:
-            setting["at"] = f"v{target.version()}"
+            main.update(cfp=setting.pop("cfp"), at=f"v{now}")
+        if "actual" in setting and change and not agreed:
+            die(f"{target.id} is a change that is not approved yet. Record its hours once it is agreed and built")
+        (cells if change else main).update(setting)  # complexity, actual and by are those of the change
+        if "actual" in setting and agreed and built != now:  # hours mean it is built: this version runs in production
+            if change:
+                cells["outcome"] = f"built v{now}"
+            target.path.write_text(set_front(target.text, "built_version", now), encoding="utf-8")
+            docs = load(vault)
+            note = f". Version {now} is recorded as the one in production"
         with locked(vault):
-            _, path = write_sheet(vault, docs, target.feature, (target.id, setting))
-        print(f"{target.id} updated in {path.relative_to(vault).as_posix()}")
+            _, path = write_sheet(vault, docs, target.feature, (target.id, main), (target.id, built, cells), counted)
+        print(f"{target.id} updated in {path.relative_to(vault).as_posix()}{note}")
         return
     if target:
         slugs = [target.id if target.type == "feature" else target.feature]
@@ -1868,16 +2129,114 @@ def cmd_size(args):
             size, path = feature_size(vault, docs, slug), None
         if target and target.type == "use-case":  # one use case asked for: show its row only
             size["use_cases"] = [r for r in size["use_cases"] if r["id"] == target.id]
+            size["changes"] = [c for c in size["changes"] if c["id"] == target.id]
         result.append(size)
         if not args.json:
             lines = size_lines(size)
             if target and target.type == "use-case":
-                lines = lines[:lines.index("## Totals") - 1]
+                size["history"] = [e for e in size["history"] if e["id"] == target.id]
+                lines = lines[:lines.index("## Totals") - 1] + log_lines(size["history"])
             print(f"# {slug}\n\n" + "\n".join(lines) + (f"\n\nSheet: {path.relative_to(vault).as_posix()}" if path else "") + "\n")
     if args.json:
         print(json.dumps(result, indent=2))
     elif not result:
         print("No use case to size yet.")
+
+
+def cmd_built(args):
+    """Record which version of a use case runs in production. From then on the use case is not sized
+    as work to do, and a newer version of it is sized as a change."""
+    vault = need_vault(args)
+    docs = load(vault)
+    keep_approved(vault, docs)
+    target = by_id(docs).get(args.target)
+    if not target or target.type not in ("use-case", "feature"):
+        die(f"{args.target}: no use case with that id, and no feature with that slug")
+    if args.version and target.type == "feature":
+        die("--version names the version of one use case: give its id")
+    ucs = [target] if target.type == "use-case" else sorted(
+        (d for d in docs if d.type == "use-case" and d.feature == target.id and d.status != "removed"), key=lambda d: d.id)
+    done, skipped = [], []
+    for d in ucs:
+        ver = args.version or d.meta.get("approved_version", "")
+        if not ver:
+            skipped.append(f"{d.id}: no version of it was approved. Approve it, or name the version: bigin built {d.id} --version <n>")
+        elif not (ver.isdigit() and 0 < int(ver) <= d.version()):
+            skipped.append(f"{d.id}: it has no version {ver}")
+        elif not kept_copy(vault, d.id, ver).exists() and not d.same_text(ver):
+            skipped.append(f"{d.id}: the text of version {ver} is not kept, so a change cannot be measured against it. "
+                           f"Put that text in {HISTORY}/{d.id}@{ver}.md (from git or a backup) and run this again")
+        else:
+            if not kept_copy(vault, d.id, ver).exists():  # a draft that was built as it stands
+                kept_copy(vault, d.id, ver).parent.mkdir(parents=True, exist_ok=True)
+                kept_copy(vault, d.id, ver).write_text(d.text, encoding="utf-8")
+            d.path.write_text(set_front(d.text, "built_version", ver), encoding="utf-8")
+            done.append(f"{d.id} v{ver}")
+    write_index(vault, load(vault))
+    if done:
+        print("in production: " + ", ".join(done))
+    for line in skipped:
+        print(f"skipped {line}", file=sys.stderr)
+    sys.exit(1 if skipped and not done else 0)
+
+
+def cmd_restore(args):
+    """Take a change out: put back the text of an approved version, as a new version. The approval of
+    that text stands. The text that is taken out is kept too."""
+    vault = need_vault(args)
+    docs = load(vault)
+    keep_approved(vault, docs)
+    doc = by_id(docs).get(args.id)
+    if not doc or doc.type not in APPROVABLE:
+        die(f"{args.id}: nothing to restore with that id")
+    if not args.why.strip():
+        die("--why needs the reason and its source, e.g. --why \"the client turned the change down, INT-020 #2\"")
+    now, approved = doc.version(), doc.meta.get("approved_version", "")
+    to = args.to or (approved if approved != str(now) else doc.meta.get("built_version", ""))
+    if not (to.isdigit() and int(to) < now) or doc.same_text(to):
+        die(f"{doc.id} has no change to take out: it holds the text of version {to or now}", 1)
+    source = kept_copy(vault, doc.id, to)
+    if not source.exists():
+        die(f"the text of {doc.id} version {to} is not kept ({HISTORY}/{doc.id}@{to}.md). Put it there from git or a "
+            "backup and run this again, or take the change out by hand", 1)
+    old = Doc(source, vault)
+    if old.status not in ("approved", "done"):
+        die(f"version {to} of {doc.id} was never approved: only approved text is put back", 1)
+    with locked(vault):
+        taken = kept_copy(vault, doc.id, now)
+        if not (taken.exists() and doc.status in ("approved", "done")):  # nothing is lost: the client may ask again
+            taken.write_text(doc.text, encoding="utf-8")
+        new = str(now + 1)
+        line = f"- v{new} ({today()}) — back to the text of v{to}, approved by {old.meta.get('approved_by', '?')}: {args.why.strip()}"
+        text, log = old.text, re.search(r"^## Changelog[ \t]*$", doc.text, re.M)
+        cut_at = re.search(r"^## Changelog[ \t]*$", text, re.M)
+        if log and cut_at:  # the history of the file is that of today, not of the day it was approved
+            text = text[:cut_at.start()] + doc.text[log.start():]
+        text = text.rstrip("\n") + "\n" + line + "\n"
+        for key, value in (("version", new), ("approved_version", new), ("restored", f"v{to} as v{new}"), ("updated", today())):
+            text = set_front(text, key, value)
+        if doc.meta.get("built_version"):
+            text = set_front(text, "built_version", doc.meta["built_version"])
+        doc.path.write_text(text, encoding="utf-8")
+        docs = load(vault)
+        sheet = vault / ESTIMATES / f"{doc.feature}.md"
+        if doc.type == "use-case" and sheet.exists():
+            kept, changes, _ = read_sheet(sheet)
+            main, row = {}, next((c for c in changes if c["id"] == doc.id and not c["outcome"]), None)
+            cells = kept.get(doc.id, {})
+            if row and number(cells.get("cfp")) and cells.get("at", "").split(" ")[0] == f"v{now}" == row["at"].split(" ")[0]:
+                was = number(cells["cfp"]) - (number(row["added"]) or 0) + (number(row["removed"]) or 0)
+                main = {"cfp": fmt(was), "at": f"v{new}"}  # the size of the whole use case, without the change
+            write_sheet(vault, docs, doc.feature, (doc.id, main),
+                        (doc.id, to, {"outcome": f"taken out v{new}"} if row else {}))
+        write_index(vault, docs)
+    print(f"{doc.id} is version {new}: the text of version {to}, approved. The text taken out is kept in "
+          f"{taken.relative_to(vault).as_posix()}")
+    fresh = by_id(docs)[doc.id]
+    built_on = sorted({d.id for d in docs for item in d.meta.get("built_from", [])
+                       if item.split("@")[0] == doc.id and not fresh.same_text(item.partition("@")[2])})
+    if built_on:
+        print(f"Built on a version that is taken out, so stale now: {', '.join(built_on)}")
 
 
 def cut(body, *names):
@@ -2140,10 +2499,24 @@ def main():
     s.add_argument("--sheet", action="store_true", help="write 06-estimates/<feature>.md")
     s.add_argument("--cfp", help="record the COSMIC size of one use case, at its current version")
     s.add_argument("--complexity", help="record how hard one use case is to build in this code: low, medium, high or very-high")
-    s.add_argument("--actual", help="record the hours one use case really took")
+    s.add_argument("--added", help="the data movements a change adds: to a built use case, or since the count of an earlier version")
+    s.add_argument("--changed", help="the data movements a change changes")
+    s.add_argument("--removed", help="the data movements a change removes")
+    s.add_argument("--actual", help="record the hours one use case, or the change to it, really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_size)
+
+    s = sub.add_parser("built", help="record which version of a use case runs in production; a newer version is then sized as a change")
+    s.add_argument("target", help="a use case id, or a feature slug for every approved use case in it")
+    s.add_argument("--version", help="the version in production (default: the approved one)")
+    s.set_defaults(fn=cmd_built)
+
+    s = sub.add_parser("restore", help="take a change out: put back the text of an approved version, as a new version")
+    s.add_argument("id")
+    s.add_argument("--why", required=True, help="the reason and its source, e.g. 'the client turned the change down, INT-020 #2'")
+    s.add_argument("--to", help="the version to put back (default: the approved one, or the one in production)")
+    s.set_defaults(fn=cmd_restore)
 
     s = sub.add_parser("trace", help="what an id or feature uses, and what uses it")
     s.add_argument("id")

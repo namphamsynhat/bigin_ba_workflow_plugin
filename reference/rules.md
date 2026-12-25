@@ -41,6 +41,7 @@ INDEX.md                  generated: what exists and what is waiting — never e
 06-estimates/<slug>.md    the size and complexity of each use case, and the hours it really took
 07-library/REF-###-*.md   one card per reference document: a client template, a manual, a standard
   files/REF-###/v1/       the document itself and its text copy, one folder per revision — never edit
+08-history/UC-###@3.md    generated: the text of each approved version, of each counted version, and of each change taken out — never edit
 ```
 
 Work flows one way: **capture → extract → research → draft → approve → design → stories**. Design
@@ -60,7 +61,8 @@ feature the sources call for is created as `proposed` and reported.
 4. **Keep the trace.** Every use case step and rule names its source (`INT-004 #3`). Every design and
    story names what it was built from (`built_from: [UC-003@2]`).
 5. **Only a person approves.** Never set `status: approved`. Never run `bigin approve` unless the person
-   in this conversation has just said to approve that id.
+   in this conversation has just said to approve that id. `bigin restore` is not an approval: it puts
+   back, word for word, a text a person already approved.
 6. **Change in place.** Edit the existing file, raise `version` by 1, add a Changelog line with the
    source. If the file was `approved`, set it back to `draft`.
 7. **Never delete, never renumber.** A dropped step keeps its id and reads `Dropped — <reason>`. A
@@ -89,6 +91,27 @@ feature the sources call for is created as `proposed` and reported.
 | library card | `current` · `withdrawn` |
 
 A person moves a feature to `active` or `built`, and a story to `done`. The skills never do.
+
+### In production, changes, and taking a change out
+
+- **`built_version`** on a use case is the version that runs in production. A person says so; then
+  run `bigin built <UC-### or feature>`. Recording the hours a use case took sets it too. Never set
+  it from your own reading of the code or of a ticket.
+- A use case with a newer version than its `built_version` is a **change**: a change request on
+  something that is live. It is drafted in place like any change (rule 6). `/bigin-ba:estimate`
+  sizes only the change, not the whole use case.
+- `bigin` keeps the text of every approved version in `08-history/`. Nobody edits that folder.
+- **A use case changes before it is built too.** Every count at a new version adds a line to
+  `## Estimate history` in the sheet: the count, the gap to the count before, the hours, and what
+  changed. `bigin` keeps the text that was counted, so the next count can say which data movements
+  the edit added, changed and removed.
+- **The client turns the change down** → the requirement must show what is agreed and live, not the
+  change. The rejection enters through intake like all new information. Then `/bigin-ba:draft` takes
+  the change out with `bigin restore <id> --why "<reason, source>"`: the file gets a new version
+  that holds the approved text again, and that text's approval stands. The file records it as
+  `restored: v3 as v6`. The text taken out is kept in `08-history/` in case the client asks again.
+- A version that was put back is the same text as the version it restores: what was built from
+  `UC-003@3` is not stale when `UC-003` is `restored: v3 as v6`.
 
 A design, epic or story is **stale** when a use case in its `built_from` has a newer version.
 A file is also stale when it names an older version of a library document (`REF-003@1`).
@@ -300,6 +323,9 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
 | `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |
 | `bigin size UC-### [--cfp n] [--complexity level] [--actual hours] [--by who]` | records the measured size, how hard the use case is to build in the code (`low`, `medium`, `high`, `very-high`), or the hours it really took |
+| `bigin size UC-### --added n --changed n --removed n` | for a change to a built use case: the data movements the change adds, changes and removes. `--complexity`, `--actual` and `--by` then record the change, not the whole use case. For a use case not built yet and counted before: what the edit since that count adds, changes and removes, for the estimate history |
+| `bigin built <UC-### or feature> [--version n]` | records which version runs in production, on a person's word. A newer version is then sized as a change |
+| `bigin restore <id> --why "<reason, source>" [--to n]` | takes a change out: puts back the approved text as a new version, keeps the text taken out, and closes the change in the estimate sheet |
 | `bigin check [id or file]` | checks ids, links, statuses, and each library file against its hash; refreshes `INDEX.md` |
 | `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
 

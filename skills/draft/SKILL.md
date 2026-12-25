@@ -53,7 +53,20 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    missing when a proposal can fill it. A question goes in one file only: on the use case when it is
    about that use case, on the feature page with `(ref: UC-003, UC-007)` when it is about several.
 5. **Changing an existing file:** raise `version`, add a Changelog line with the source, and set an
-   `approved` file back to `draft`.
+   `approved` file back to `draft`. A use case with `built_version` runs in production: the change
+   is a change request. Write it in place all the same; `/bigin-ba:estimate` sizes only the change.
+   **The client turned a change down** (a `decision` signal says so): take it out, so the
+   requirement shows what is agreed and live.
+   - The whole change of a file → `bigin restore <id> --why "<what they said>, INT-### #n"`. It puts
+     the approved text back as a new version; the approval stands. Never retype the old text.
+   - Part of the change, or two changes in one file → by hand: a step the change added reads
+     `Dropped — turned down, INT-### #n`, and a step it changed gets its words back from
+     `08-history/<id>@<approved version>.md`. Raise `version`; a person approves it again.
+   - Do the same for every file the change touched: `bigin trace INT-###` of the note that asked
+     for it lists them. A rule or story made only for the change gets `status: removed`. A field
+     added to an entity page is taken off. A design is restored like a use case.
+   - Set the signals of the change to `rejected`. Then run `bigin status <feature>`: what was
+     built on the change is listed under `refresh`.
 6. **Mark the signals** with `bigin signal INT-### <n> [<n> …] --status drafted --lands "UC-003 S2"`. A row
    that went only to a feature page, an entity page or the glossary is `recorded`, and `Lands in`
    names the page.

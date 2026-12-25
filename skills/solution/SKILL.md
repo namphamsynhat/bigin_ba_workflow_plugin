@@ -23,7 +23,8 @@ It is done once per feature and written to the feature's sheet, `06-estimates/<f
 1. **Find the feature.** `$ARGUMENTS` is a feature slug or a use case id; a use case means its
    feature, assessed whole, because the discovery is shared. Run `bigin size <feature> --sheet` so
    the sheet exists. Assess each use case whose `Complexity` cell is empty or `(stale)`; skip one
-   with no steps yet, and say so.
+   with no steps yet, and say so. A row marked `built` is live: do not assess it. A row marked
+   `changes v<n>` is a change to a live use case: assess the change only, from its own table (section 6).
 2. **Read the requirement:** the feature's file in `01-requirements/features/`, every use case that
    is not removed, the rules they list, the feature's entities, and its design if there is one.
 3. **Read the code** (section 1).
@@ -97,6 +98,12 @@ You never apply a factor yourself, and you never write hours.
 In `06-estimates/<feature>.md`, replace everything under `## Technical assessment`, up to
 `## Measurements`, with the section `sheet.md`, next to this file, shows. Keep it short: a
 developer must be able to check it in ten minutes.
+
+## 6. A change to a built use case
+
+The use case runs in production as `08-history/UC-###@<n>.md`; the file in `01-requirements/` is
+the same use case with the change. Read both, and follow `A change to a built use case` in
+`scoring.md`: the approach and the scores are those of the change only, recorded with the same command.
 
 ## Rules
 

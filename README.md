@@ -50,6 +50,7 @@ Domain research uses web search; without it, facts come from the model's memory 
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
 | "How would we build this?" Before an estimate or a sprint | `/bigin-ba:solution <feature>` — reads the use cases next to the code: what is reused, what changes, what is new, the approach per use case, how hard each is, the decisions to make first |
 | "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, runs `solution` to say how hard each one is to build in the code, and gives hours once your own past work gives a rate |
+| A change request on something that is live | say which use cases run in production once (`bigin built <feature>`), then intake and `process` as always; `/bigin-ba:estimate` sizes only the change. The client says no → capture that, and `process` takes the change out again |
 | Build an MVP to show the client | `/bigin-ba:handoff <feature>` — a folder your development plugin builds from |
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
 | Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
@@ -75,7 +76,7 @@ INDEX.md                  generated: everything that exists, and what is waiting
 03-stories/               EP-###/ — an epic and its US-### stories
 04-clients/               one profile per client person; reviews and rehearsal notes written as them
 05-handoff/               generated build packs, one folder per feature
-06-estimates/             one sheet per feature: the size and complexity of each use case, the technical assessment, the hours it took
+06-estimates/             one sheet per feature: the size and complexity of each use case, the changes to built ones, the technical assessment, the hours it took
 07-library/               REF-### — reference documents: the client's templates, manuals, standards; files/ holds each revision and its text copy
 ```
 
@@ -135,6 +136,18 @@ INDEX.md                  generated: everything that exists, and what is waiting
   logic, quality demands, state of the code - each with a `file:line`, and the level (`low` to
   `very-high`) multiplies the size by `complexity_factors`. The sheet also lists what the feature
   reuses and adds, the work no use case names, the decisions to make first and the risks.
+- **A change is priced as a change.** A use case that runs in production is not work to do. When
+  it gets a change request, `/bigin-ba:estimate` counts only the data movements the change adds,
+  changes and removes, next to the size of the whole use case, with a rate of its own
+  (`hours_per_cfp_change`) and a fixed part per change (`hours_per_change`). The use cases to test
+  again are listed, not sized.
+- **The estimate keeps its history.** A use case changes over time, before and after it is built.
+  Each time one is counted at a new version, the sheet gets a line under `Estimate history`: the
+  count before and now, the data movements added, changed and removed, the hours, and the Changelog
+  lines that caused it. `bigin size UC-003` shows the history of one use case.
+- **A change the client turns down leaves no trace in the requirement.** `bigin` keeps the text of
+  every approved version in `08-history/`. `bigin restore` puts it back as a new version, with its
+  approval, and keeps the text that was taken out in case the client asks again.
 - **MVP.** `/bigin-ba:handoff` writes a build pack from the approved use cases: brief, use cases with
   full rule text, data, screens, acceptance scenarios, and the list of what may still change. It may
   go out with unconfirmed proposals. Point any development plugin at its `README.md`.

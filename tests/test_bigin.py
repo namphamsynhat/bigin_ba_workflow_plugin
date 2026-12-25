@@ -601,6 +601,45 @@ class VaultCase(unittest.TestCase):
         self.assertTrue(self.size("slot-booking")["use_cases"][0]["stale"])
         self.assertIn("Measure again", self.run_ok("size", "slot-booking"))
 
+    def test_every_count_of_a_new_version_is_a_line_in_the_history(self):
+        self.sized_vault()
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.run_ok("size", "UC-001", "--cfp", "9")
+        first = self.size("slot-booking")["history"]
+        self.assertEqual([(e["version"], e["cfp"], e["difference"], e["hours"]) for e in first],
+                         [("v1", "9", "first count", "18 (18 to 18)")])
+        self.assertTrue((self.vault / "08-history" / "UC-001@1.md").is_file())  # the next count is compared with it
+        self.assertEqual(self.run_cmd("size", "UC-001", "--added", "1").returncode, 2)  # nothing to compare with yet
+        self.edit(self.draft, "version: 1", "version: 2")
+        self.edit(self.draft, "— created", "— created\n- v2 (2026-12-24) — a waiting list is added, INT-001 #1")
+        self.run_ok("size", "UC-001", "--cfp", "11", "--added", "3", "--changed", "1", "--removed", "1")
+        size = self.size("slot-booking")
+        self.assertEqual(size["changes"], [])  # not in production: it is still built as a whole
+        self.assertEqual(size["totals"]["not approved"]["hours"], [22, 22, 22])
+        last = size["history"][-1]
+        self.assertEqual([last[k] for k in ("version", "cfp", "difference", "added", "changed", "removed", "hours")],
+                         ["v2", "11", "+2", "3", "1", "1", "22 (22 to 22)"])
+        self.assertEqual(last["what"], "v2: a waiting list is added, INT-001 #1")
+        self.run_ok("size", "UC-001", "--cfp", "12")  # a second count of the same version corrects its line
+        self.run_ok("size", "slot-booking", "--sheet")
+        history = self.size("slot-booking")["history"]
+        self.assertEqual([(e["version"], e["difference"], e["added"]) for e in history],
+                         [("v1", "first count", ""), ("v2", "+3", "3")])
+        self.assertIn("## Estimate history", self.run_ok("size", "UC-001"))
+        text = (self.vault / "06-estimates" / "slot-booking.md").read_text()
+        self.assertLess(text.index("## Estimate history"), text.index("## Technical assessment"))
+        self.assertIn("| UC-001 | v2 | 12 | +3 | 3 | 1 | 1 | 24 (24 to 24) | v2: a waiting list is added, INT-001 #1 |", text)
+
+    def test_the_text_of_a_counted_draft_gives_way_to_the_approved_text(self):
+        self.new("feature", "Slot Booking")
+        self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.run_ok("size", "UC-001", "--cfp", "5")
+        kept = self.vault / "08-history" / "UC-001@1.md"
+        self.assertIn("status: draft", kept.read_text())
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.assertIn("status: approved", kept.read_text())
+
     def test_no_hours_without_a_rate_of_our_own(self):
         self.sized_vault()
         self.run_ok("size", "UC-001", "--cfp", "10")
@@ -663,6 +702,109 @@ class VaultCase(unittest.TestCase):
         self.sized_vault()
         result = self.run_cmd("size", "slot-booking", "--cfp", "9")
         self.assertEqual(result.returncode, 2)
+
+    def built_vault(self):
+        """UC-001 approved, sized at 9 CFP and in production; then a change request adds a step: version 2."""
+        self.new("feature", "Slot Booking")
+        self.note = self.new("int", "Kickoff")
+        self.add_signal(self.note, '| 1 | requirement | Book | SRC-1: "book" | slot-booking | new | |')
+        self.uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(self.uc, "| S1 | | | |", "| S1 | picks a day | shows slots | INT-001 #1 |")
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.run_ok("size", "UC-001", "--cfp", "9")
+        self.run_ok("built", "slot-booking")
+        self.sheet = self.vault / "06-estimates" / "slot-booking.md"
+
+    def change(self):
+        self.edit(self.uc, "| INT-001 #1 |", "| INT-001 #1 |\n| S2 | adds a note | saves the note | INT-001 #1 |")
+        self.edit(self.uc, "\nversion: 1", "\nversion: 2")
+        self.edit(self.uc, "status: approved", "status: draft")
+
+    def test_a_built_use_case_is_not_work_to_do(self):
+        self.built_vault()
+        self.assertTrue((self.vault / "08-history" / "UC-001@1.md").is_file())
+        self.assertIn("built_version: 1", self.uc.read_text())
+        size = self.size("slot-booking")
+        self.assertEqual((size["use_cases"][0]["state"], size["built"]), ("built", {"use_cases": 1, "cfp": 9}))
+        self.assertEqual(size["totals"]["approved"]["use_cases"], 0)
+        self.assertIn("In production", self.run_ok("size", "slot-booking"))
+        self.assertEqual(self.run_cmd("size", "UC-001", "--added", "2").returncode, 2)  # nothing changed yet
+
+    def test_only_the_change_to_a_built_use_case_is_sized(self):
+        self.built_vault()
+        self.change()
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\ncomplexity_factors: [0.8, 1, 1.5, 2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        size = self.size("slot-booking")
+        self.assertEqual((size["use_cases"][0]["state"], size["totals"]["not approved"]["use_cases"]), ("change", 0))
+        self.assertEqual((size["changes"][0]["from"], size["changes"][0]["cfp"]), ("1", None))
+        self.run_ok("size", "UC-001", "--added", "2", "--changed", "1", "--removed", "0", "--cfp", "11")
+        self.run_ok("size", "UC-001", "--complexity", "high")
+        change = self.size("slot-booking")["changes"][0]
+        self.assertEqual((change["cfp"], change["level"], change["hours"]), (3, "high", [9, 9, 9]))  # 3 x 1.5 x 2
+        self.assertIn("the rate of new work", self.size("slot-booking")["change_rate_from"])
+        text = self.sheet.read_text()
+        self.assertIn("| UC-001 from v1 | draft v2 | 2 | 1 | 0 | 3 | v2 | high v2 | 9 (9 to 9) |", text)
+        self.assertIn("| 11 | v2 |", text)  # the whole use case after the change, next to the size of the change
+        self.assertIn("Changes, not agreed yet", text)
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\nhours_per_cfp_change: [3, 5]\nhours_per_change: [4]\n---\n")
+        self.assertEqual(self.size("slot-booking")["changes"][0]["hours"], [13, 16, 19])  # 3 x rate + 4
+        self.edit(self.uc, "\nversion: 2", "\nversion: 3")
+        self.assertTrue(self.size("slot-booking")["changes"][0]["stale"])
+
+    def test_a_change_the_client_turns_down_is_taken_out(self):
+        self.built_vault()
+        self.new("ep", "Members book online", "--feature", "slot-booking")
+        story = self.new("us", "Book a free slot", "--epic", "EP-001")
+        self.edit(story, "built_from: []", "built_from: [UC-001@1]")
+        self.change()
+        self.run_ok("size", "UC-001", "--added", "2", "--cfp", "11")
+        self.assertIn("US-001 was built from UC-001@1", self.run_ok("status", "slot-booking"))
+        self.assertEqual(self.run_cmd("restore", "UC-001", "--why", " ").returncode, 2)
+        out = self.run_ok("restore", "UC-001", "--why", "the client turned the change down, INT-001 #1")
+        self.assertIn("UC-001 is version 3", out)
+        text = self.uc.read_text()
+        self.assertNotIn("adds a note", text)
+        for line in ("version: 3", "status: approved", "approved_version: 3", "restored: v1 as v3", "built_version: 1"):
+            self.assertIn(line, text)
+        self.assertIn("back to the text of v1, approved by An: the client turned the change down", text)
+        self.assertIn("adds a note", (self.vault / "08-history" / "UC-001@2.md").read_text())  # nothing is lost
+        self.run_ok("check")
+        self.assertNotIn("US-001 was built from", self.run_ok("status", "slot-booking"))  # version 3 is the text of version 1
+        size = self.size("slot-booking")
+        self.assertEqual((size["use_cases"][0]["state"], size["use_cases"][0]["cfp"], size["use_cases"][0]["stale"]),
+                         ("built", 9, False))
+        self.assertEqual((size["changes"][0]["outcome"], size["changes"][0]["open"]), ("taken out v3", False))
+        self.assertEqual([(e["version"], e["cfp"], e["difference"]) for e in size["history"]],
+                         [("v1", "9", "first count"), ("v2", "11", "+2"), ("v3", "9", "-2")])
+        self.assertIn("back to the text of v1", size["history"][-1]["what"])
+        self.assertEqual(self.run_cmd("restore", "UC-001", "--why", "again").returncode, 1)
+        self.edit(self.uc, "\nversion: 3", "\nversion: 4")  # a later change is a new row, and version 4 is not version 1
+        self.edit(self.uc, "status: approved", "status: draft")
+        size = self.size("slot-booking")
+        self.assertEqual([c["open"] for c in size["changes"]], [False, True])
+        self.assertIn("US-001 was built from UC-001@1", self.run_ok("status", "slot-booking"))
+
+    def test_an_agreed_change_that_is_built_moves_the_version_in_production(self):
+        self.built_vault()
+        self.change()
+        self.run_ok("size", "UC-001", "--added", "2", "--changed", "1")
+        self.assertEqual(self.run_cmd("size", "UC-001", "--actual", "10").returncode, 2)  # not agreed yet
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.assertIn("Version 2 is recorded", self.run_ok("size", "UC-001", "--actual", "10", "--by", "person"))
+        self.assertIn("built_version: 2", self.uc.read_text())
+        size = self.size("slot-booking")
+        self.assertEqual(size["use_cases"][0]["state"], "built")
+        self.assertEqual((size["changes"][0]["outcome"], size["changes"][0]["actual"]), ("built v2", "10"))
+        self.assertIn("| UC-001 from v1 |  | 2 | 1 |  | 3 | v2 |  |  | 10 | person | built v2 |", self.sheet.read_text())
+
+    def test_hours_of_a_first_build_record_the_version_in_production(self):
+        self.new("feature", "Slot Booking")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.run_ok("size", "UC-001", "--cfp", "9", "--actual", "20")
+        self.assertIn("built_version: 1", uc.read_text())
+        self.assertEqual(self.run_cmd("built", "UC-001", "--version", "4").returncode, 1)
 
 
     FACTS = "|---|------|--------------------|--------|-------|"

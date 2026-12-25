@@ -51,6 +51,39 @@ thing the data describes (Booking, Slot, Customer). Use the names in `01-require
 - Another system as storage: sending data to another system is an Exit to that actor, and getting
   data from it is an Entry.
 
+## Counting a change to a built use case
+
+When you are given two texts - the use case as it runs in production (`08-history/UC-###@<n>.md`)
+and the use case as it is now - the work to do is the change, not the whole use case.
+
+The second text may also be the one that was counted last time, for a use case that is not built
+yet and was edited since. Count the same way. The use case is still built as a whole: the change
+then says how far the estimate moved, and why.
+
+1. Count the old text by the steps above. Then count the new text the same way.
+2. Compare the two tables row by row: same process, same type, same object of interest.
+
+   | The movement is | Mark it | Counts |
+   |-----------------|---------|--------|
+   | in the new text only | `added` | 1 CFP |
+   | in both, and what it moves or how it is handled is different | `changed` | 1 CFP |
+   | in the old text only | `removed` | 1 CFP |
+   | in both, the same | `same` | 0 |
+
+3. A movement is **changed** when its data group gets a field, loses one, or a field changes its
+   meaning or format; or when the handling changes: a check, a calculation, a rule it applies, or
+   the text of an error or confirmation message.
+4. **One changed movement is 1 CFP**, however many fields or rules change in it.
+5. A new process adds all its movements. A removed process removes all its movements.
+6. A rule that changed, changes the one movement that applies it. When two movements could be
+   meant, take one and list the doubt.
+7. Size of the change = added + changed + removed. Check the sum: new total = old total + added − removed.
+
+Not a change, so 0: a step worded again that does the same; a heading or a label; another value in
+a list or a limit kept as data; a step moved to another place in the flow.
+
+When the rules the use case lists also changed, read their old text in `08-history/` too.
+
 ## Examples
 
 `examples.md`, next to this file, holds worked counts and the common ways a count grows too big.
@@ -74,4 +107,14 @@ doubt under `Doubts`. Do not ask a question and do not change the use case.
 
 Per process: FP1 3 · FP2 5
 Doubts: <step - what is unclear and what you counted> | none
+```
+
+For a change, the table is that of the new text with one more column, `Change`
+(`added` · `changed` · `same`), then the removed movements as rows marked `removed`, and this
+first line and last line:
+
+```
+<UC-###>@<version> — <new total> CFP, <n> functional process(es) · change from v<n>: <a> added + <c> changed + <r> removed = <sum> CFP
+…
+Check: <old total> + <a> − <r> = <new total>
 ```
