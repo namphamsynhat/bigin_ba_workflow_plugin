@@ -321,6 +321,27 @@ v1, then 19 at v3, with no word on what moved it.
   of the count, at that day's rate and complexity level: they are not recalculated.
 - **Not tested on a real vault.** The CLI has tests.
 
+### Small changes and shared changes (added 2026-12-25, 2.9.0)
+
+Two ways the estimate of a change request grew too big. A changed movement is 1 CFP by the COSMIC
+rule, whether one field changes or the whole movement. And one request that changes a rule used by
+five use cases was counted five times, though one place in the code applies the rule.
+
+- The count is not touched: it stays a COSMIC count, comparable with earlier ones. A second size,
+  `Priced as`, is what the hours and the learned rate for changes are taken from.
+- The `size-counter` agent marks a changed movement `changed, small` when exactly one thing changes
+  in it, and gives every non-same row its cause (rule id, entity field, or step). A small one
+  weighs `small_change_weight` in `reference/estimate.md`: 0.5 as a first guess, empty → 1.
+- `/bigin-ba:estimate` compares the causes across the use cases of a request. Same cause, type and
+  object of interest, and one place in the code (from `/bigin-ba:solution`) → counted in the use
+  case with the lowest id, `--elsewhere` in the others. No code read → counted in each.
+- A change with nothing left to price still gets `hours_per_change`: it is tested and released.
+- A sheet of 2.8.0 is still read; its rows get the new columns on the next `bigin size --sheet`.
+- **Limits.** Small or not is a judgement of the agent, bound by one rule (one thing changes) and
+  listed under `Doubts` when unsure. New work is not deduplicated: two new use cases that reuse the
+  same behaviour are told apart by the complexity level, not by the count. 0.5 is a guess, not a
+  measured value. **Not tested on a real vault.**
+
 ## Left out on purpose
 
 Tell me if any of these is needed; each can come back as one small skill.

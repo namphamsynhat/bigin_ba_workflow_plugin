@@ -41,6 +41,10 @@ C4Container
 **To test again:** <the built use cases and screens that share code or data with the change and are
 not changed, each with the path they share> | none
 
+**Work shared by several changes:** <for each cause that changes more than one use case - a rule,
+an entity field: `BR-### — one place, file:line` or `BR-### — each use case has its own code:
+file:line, file:line`> | none. The estimate prices a cause with one place once.
+
 ### Work no use case names
 
 | Work | Why it is needed | Needed by | Evidence |

@@ -74,15 +74,40 @@ then says how far the estimate moved, and why.
    meaning or format; or when the handling changes: a check, a calculation, a rule it applies, or
    the text of an error or confirmation message.
 4. **One changed movement is 1 CFP**, however many fields or rules change in it.
+   Mark it `changed, small` when exactly one thing changes in it: one field of its data group, or
+   one check, one calculation or one rule it applies, or only the text of a message. Two things or
+   more → `changed`. The count is the same; a small one is priced lower. In doubt → small, and list it.
 5. A new process adds all its movements. A removed process removes all its movements.
 6. A rule that changed, changes the one movement that applies it. When two movements could be
    meant, take one and list the doubt.
 7. Size of the change = added + changed + removed. Check the sum: new total = old total + added − removed.
+8. Give every added, changed and removed movement its **cause**: the id of the rule that changed
+   (`BR-012`), the entity field (`Booking.note`), or else the step. The same request may change
+   other use cases for the same cause; the cause is how that work is found and priced once.
 
 Not a change, so 0: a step worded again that does the same; a heading or a label; another value in
 a list or a limit kept as data; a step moved to another place in the flow.
 
 When the rules the use case lists also changed, read their old text in `08-history/` too.
+
+## Pricing the changes of one request
+
+For the estimate skill, after every agent has returned. The agent does not do this.
+
+1. Put the tables of all changes side by side. Rows of different use cases with the same cause,
+   the same type and the same object of interest are one piece of work when one place in the code
+   does it. `Work shared by several changes` in the technical assessment says so for each cause.
+2. Keep such a row in the use case with the lowest id. In each other use case it is counted
+   elsewhere: write `counted in UC-###` in its `Change` cell of the block under `## Measurements`.
+3. The assessment shows each use case has its own code, or no code was read → count the row in
+   each use case, and say so in the report.
+4. Record each change with `--small <s>`, the number of its rows marked `changed, small`, and
+   `--elsewhere <e>`, the number of its rows counted elsewhere. A row that is both goes in `<e>`
+   only. Always give both, `0` when there are none.
+
+The count of a change is not lowered by this. The hours are taken from `Priced as`: a small
+changed movement weighs `small_change_weight` of the plugin's `reference/estimate.md`, and a row
+counted elsewhere weighs nothing.
 
 ## Examples
 
@@ -109,12 +134,12 @@ Per process: FP1 3 · FP2 5
 Doubts: <step - what is unclear and what you counted> | none
 ```
 
-For a change, the table is that of the new text with one more column, `Change`
-(`added` · `changed` · `same`), then the removed movements as rows marked `removed`, and this
-first line and last line:
+For a change, the table is that of the new text with two more columns, `Change`
+(`added` · `changed` · `changed, small` · `same`) and `Cause` (empty for `same`), then the removed
+movements as rows marked `removed`, and this first line and last line:
 
 ```
-<UC-###>@<version> — <new total> CFP, <n> functional process(es) · change from v<n>: <a> added + <c> changed + <r> removed = <sum> CFP
+<UC-###>@<version> — <new total> CFP, <n> functional process(es) · change from v<n>: <a> added + <c> changed (<s> small) + <r> removed = <sum> CFP
 …
 Check: <old total> + <a> − <r> = <new total>
 ```

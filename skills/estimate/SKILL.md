@@ -50,13 +50,14 @@ stands, and the report says what may still change.
    The agent counts by `cosmic.md` and the worked examples in `examples.md`, both next to this file.
 5. **Record.** For each result:
    - `bigin size UC-### --cfp <total>` writes the size and the version it was measured at.
-   - For a change: `bigin size UC-### --cfp <new total> --added <a> --changed <c> --removed <r>`.
-     Both sizes are kept: the whole use case after the change, and the change.
+   - For a change, first follow `Pricing the changes of one request` in `cosmic.md`, then:
+     `bigin size UC-### --cfp <new total> --added <a> --changed <c> --removed <r> --small <s>
+     --elsewhere <e>`. Both sizes are kept: the whole use case after the change, and the change,
+     with the size it is priced as.
    - For a use case counted again after an edit, the same command. It is still built as a whole,
      so its hours come from the new total; the three numbers go to `## Estimate history`.
-   - `bigin size` writes `## Estimate history` itself: one line per use case and counted version,
-     with the count, the gap to the count before, the movements behind it, the hours of that day,
-     and the Changelog lines in between. Never edit that table, and never remove a line.
+   - `bigin size` writes `## Estimate history` itself, one line per use case and counted version.
+     Never edit that table, and never remove a line.
    - Put the agent's table in the sheet under `## Measurements`, as a block headed
      `### UC-###@<version> — <total> CFP`. Replace an older block of the same use case.
    - The level and `## Technical assessment` are already written by the solution skill. Check that
@@ -66,7 +67,8 @@ stands, and the report says what may still change.
    - for each draft, what may still change: its open questions, proposals and assumptions
    - the hours, only if `bigin size` printed them, with the range and where the rate comes from
    - the changes to built use cases apart from new work, never added to it: what each adds, changes
-     and removes, its hours, and where the rate for changes comes from. When it is the rate of new
+     and removes, how many of those are small or counted in another use case and what the change
+     is priced as, its hours, and where the rate for changes comes from. When it is the rate of new
      work, say that the number is likely too low
    - for each change, the built use cases to test again, from the technical assessment: they are in
      no size. And how to take the change out if the client says no: `/bigin-ba:draft` runs `bigin restore`
@@ -104,6 +106,8 @@ the hours are those of the change: they close its row and teach the rate for cha
 - **Size covers what the use case says.** Set-up, deployment, data migration and project management
   are not in it. Say so once in the report. What the code shows is needed besides - a migration, a
   refactor that must come first - is listed under `Work no use case names`, and a person prices it.
+- **A small change is not a full point, and shared work is priced once.** The count is never
+  lowered; the hours come from `Priced as`. Never mark a row small or counted elsewhere to reach a number.
 - **A change is priced as a change.** Never size a live use case again as a whole, and never put a
   change into the total of new work. A change that changes no data movement (a heading, a value in
   a list) has size 0: list it under `Work no use case names`, and a person prices it.

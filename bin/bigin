@@ -1660,8 +1660,10 @@ MIN_HISTORY = 5  # finished use cases with hours needed before the vault's own r
 KEPT = ("cfp", "at", "actual", "by")  # sheet cells the script never recounts: kept on refresh
 SHEET_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,})\b[^|\n]*((?:\|[^|\n]*){9,10})\|[ \t]*$", re.M)  # 9: a sheet from before 2.3.0
 CHANGES = "## Changes to built use cases"
-CHANGE_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,}) from v(\d+)\s*((?:\|[^|\n]*){11})\|[ \t]*$", re.M)
-CHANGE_KEPT = {"added": 1, "changed": 2, "removed": 3, "at": 5, "complexity": 6, "actual": 8, "by": 9, "outcome": 10}
+CHANGE_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,}) from v(\d+)\s*((?:\|[^|\n]*){11}(?:(?:\|[^|\n]*){3})?)\|[ \t]*$", re.M)
+CHANGE_KEPT = {"added": 1, "changed": 2, "small": 3, "removed": 4, "elsewhere": 5, "at": 8, "complexity": 9,
+               "actual": 11, "by": 12, "outcome": 13}
+CHANGE_KEPT_OLD = {"added": 1, "changed": 2, "removed": 3, "at": 5, "complexity": 6, "actual": 8, "by": 9, "outcome": 10}  # 2.8.0
 LOG = "## Estimate history"  # one line per use case and counted version: the count, the gap to the count before, and why
 LOG_ROW_RE = re.compile(r"^\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(UC-\d{3,})\s*((?:\|[^|\n]*){8})\|[ \t]*$", re.M)
 LOG_CELLS = ("version", "cfp", "difference", "added", "changed", "removed", "hours", "what")
@@ -1712,7 +1714,8 @@ def read_sheet(path):
     changes = []
     for m in CHANGE_ROW_RE.finditer("" if at == -1 else head[at:]):
         cells = [c.strip() for c in m.group(3).split("|")[1:]]
-        changes.append({"id": m.group(1), "from": m.group(2), **{k: cells[i] for k, i in CHANGE_KEPT.items()}})
+        where = CHANGE_KEPT if len(cells) == 14 else CHANGE_KEPT_OLD
+        changes.append({"id": m.group(1), "from": m.group(2), **dict.fromkeys(CHANGE_KEPT, ""), **{k: cells[i] for k, i in where.items()}})
     return kept, changes, text[min(starts) + 1:] if starts else ""
 
 
@@ -1778,6 +1781,25 @@ def change_cfp(change):
     return None if all(x is None for x in parts) else sum(x or 0 for x in parts)
 
 
+def small_weight():
+    """What a small change to one data movement counts, next to 1 for a full one. small_change_weight
+    in the settings; not set → 1, so a small change is priced like any other."""
+    given = numbers(settings().get("small_change_weight", []))
+    return min(given[0], 1) if given else 1
+
+
+def priced_cfp(change):
+    """The size of a change that the hours are taken from. The count stays the COSMIC count; here a
+    small change to a movement weighs less, and a movement whose work is counted in another use
+    case of the same request weighs nothing: it is built once."""
+    cfp = change_cfp(change)
+    if cfp is None:
+        return None
+    elsewhere = min(number(change.get("elsewhere")) or 0, cfp)
+    small = min(number(change.get("small")) or 0, number(change["changed"]) or 0, cfp - elsewhere)
+    return round(cfp - elsewhere - small * (1 - small_weight()), 2)
+
+
 def complexity_of(cell):
     """(level, the version it was assessed at) of a Complexity cell such as 'high v3 (stale)'."""
     parts = (cell or "").split()
@@ -1837,7 +1859,7 @@ def change_rate(vault):
     factor, fixed, past = factors(), fixed_hours()[1], []
     for path in sorted((vault / ESTIMATES).glob("*.md")):
         for c in read_sheet(path)[1]:
-            cfp, hours = change_cfp(c), number(c["actual"])
+            cfp, hours = priced_cfp(c), number(c["actual"])
             if cfp and hours:
                 past.append(max(hours - fixed, 0) / (cfp * factor.get(complexity_of(c["complexity"])[0] or "medium", 1)))
     if len(past) >= MIN_HISTORY:
@@ -1884,13 +1906,13 @@ def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
         d = None if c["outcome"] else changing.get(c["id"])  # None: the change is closed, built or taken out
         level, assessed_at = complexity_of(c["complexity"])
         cfp, c["at"] = change_cfp(c), c["at"].split(" ")[0]
-        c.update(cfp=cfp, level=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1), open=bool(d),
+        c.update(cfp=cfp, priced=priced_cfp(c), level=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1), open=bool(d),
                  status=f"{d.status} v{d.version()}" if d else "", title=d.title if d else "",
                  stale=bool(d and cfp is not None and not d.same_text(c["at"][1:])),
                  assess_again=bool(d and level and not d.same_text(assessed_at[1:])),
                  agreed=bool(d and d.status == "approved"))
-        c["hours"] = ([round(cfp * c["factor"] * r + f) for r, f in zip(per_change, fixed)]
-                      if d and cfp and per_change else None)
+        c["hours"] = ([round(c["priced"] * c["factor"] * r + f) for r, f in zip(per_change, fixed)]
+                      if d and cfp and per_change else None)  # nothing left to price → the fixed part: it is still tested and released
     own = [d for d in live if d.feature == slug or slug in d.meta.get("features", [])]
     stories = [d for d in own if d.type == "story"]
     counts = {
@@ -1944,15 +1966,18 @@ def size_lines(size):
     if changes:
         out += ["", CHANGES, "",
                 "_A use case that runs in production is not built again. Only its change is sized: the data movements",
-                "added, changed and removed. The CFP column above is the size of the whole use case after the change._", "",
-                "| Change | Status | Added | Changed | Removed | Change CFP | Counted at | Complexity | Hours | Actual hours | Built by | Outcome |",
-                "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+                "added, changed and removed. The CFP column above is the size of the whole use case after the change.",
+                "`Of which small` are changed movements where one thing changes. `Counted elsewhere` are movements whose work",
+                "is counted in another use case of the same request. `Priced as` is the size the hours are taken from._", "",
+                "| Change | Status | Added | Changed | Of which small | Removed | Counted elsewhere | Change CFP | Priced as "
+                "| Counted at | Complexity | Hours | Actual hours | Built by | Outcome |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for c in changes:
             at = c["at"] + (" (stale)" if c["stale"] else "")
             level = f"{c['level']} {c['assessed_at']}".strip() + (" (stale)" if c["assess_again"] else "")
             hours = f"{c['hours'][1]} ({c['hours'][0]} to {c['hours'][2]})" if c["hours"] else ""
-            out.append(f"| {c['id']} from v{c['from']} | {c['status']} | {c['added']} | {c['changed']} | {c['removed']} "
-                       f"| {fmt(c['cfp'])} | {at} | {level} | {hours} | {c['actual']} | {c['by']} | {c['outcome']} |")
+            out.append(f"| {c['id']} from v{c['from']} | {c['status']} | {c['added']} | {c['changed']} | {c['small']} "
+                       f"| {c['removed']} | {c['elsewhere']} | {fmt(c['cfp'])} | {fmt(c['priced'])} | {at} | {level} | {hours} | {c['actual']} | {c['by']} | {c['outcome']} |")
     out += ["", "## Totals", ""]
     for name, g in size["totals"].items():
         if not g["use_cases"]:
@@ -1981,8 +2006,10 @@ def size_lines(size):
         counted = [c for c in part if c["cfp"]]
         if counted:
             cfp = sum(c["cfp"] for c in counted)
-            adjusted = round(sum(c["cfp"] * c["factor"] for c in counted), 1)
-            line += f", {fmt(cfp)} CFP changed" + (f" ({fmt(adjusted)} after complexity)" if adjusted != cfp else "")
+            priced = round(sum(c["priced"] for c in counted), 2)
+            adjusted = round(sum(c["priced"] * c["factor"] for c in counted), 1)
+            line += (f", {fmt(cfp)} CFP changed" + (f", priced as {fmt(priced)}" if priced != cfp else "")
+                     + (f" ({fmt(adjusted)} after complexity)" if adjusted != priced else ""))
         priced = [c["hours"] for c in part if c["hours"]]
         if priced:
             low, likely, high = (sum(h[i] for h in priced) for i in range(3))
@@ -2054,7 +2081,7 @@ def write_sheet(vault, docs, slug, kept_update=None, change_update=None, counted
             f"# Size and estimate: {feature.title if feature else slug}", "",
             "_Written by `bigin size`. The counts are made again on every run. The Complexity column, the last four",
             f"columns, the rows under `{CHANGES}` and `{LOG}`, and everything from `{ASSESSED}` on are kept: change the cells with",
-            "`bigin size <UC> --complexity/--cfp/--added/--changed/--removed/--actual/--by`._", "",
+            "`bigin size <UC> --complexity/--cfp/--added/--changed/--small/--removed/--elsewhere/--actual/--by`._", "",
             *size_lines(size), "",
             tail.rstrip() or f"{ASSESSED}\n\n<!-- Written by /bigin-ba:estimate: how the feature meets the code, the "
                              f"complexity of each use case with its reasons, and the work no use case names. -->\n\n"
@@ -2072,13 +2099,14 @@ def cmd_size(args):
     if args.target and not target:
         die(f"{args.target}: no feature with that slug, and no file with that id")
     setting = {k: v for k, v in (("cfp", args.cfp), ("actual", args.actual), ("by", args.by), ("complexity", args.complexity),
-                                 ("added", args.added), ("changed", args.changed), ("removed", args.removed)) if v is not None}
+                                 ("added", args.added), ("changed", args.changed), ("removed", args.removed),
+                                 ("small", args.small), ("elsewhere", args.elsewhere)) if v is not None}
     keep_approved(vault, docs)
     if setting:
         if not target or target.type != "use-case":
-            die("--complexity, --cfp, --added, --changed, --removed, --actual and --by change one use case: "
+            die("--complexity, --cfp, --added, --changed, --small, --removed, --elsewhere, --actual and --by change one use case: "
                 "give its id, e.g. bigin size UC-003 --cfp 23")
-        for key in ("cfp", "actual", "added", "changed", "removed"):
+        for key in ("cfp", "actual", "added", "changed", "removed", "small", "elsewhere"):
             if key in setting and number(setting[key]) is None:
                 die(f"--{key} takes a number")
         if "complexity" in setting:
@@ -2096,7 +2124,10 @@ def cmd_size(args):
         if counted and not change and not earlier:  # not built: the gap to the count of an earlier version
             die(f"{target.id} has no count of an earlier version and is not a change to a built use case: there is "
                 f"nothing to compare with. If it runs in production, say so first: bigin built {target.id}")
-        main, cells, note = {}, dict(counted) if change else {}, ""
+        weighed = {k: setting.pop(k) for k in ("small", "elsewhere") if k in setting}
+        if weighed and not change:
+            die(f"--small and --elsewhere say how a change to a built use case is priced, and {target.id} is not one")
+        main, cells, note = {}, {**counted, **weighed} if change else {}, ""
         if counted and change:
             cells["at"] = f"v{now}"
         if "cfp" in setting or counted:
@@ -2502,6 +2533,8 @@ def main():
     s.add_argument("--added", help="the data movements a change adds: to a built use case, or since the count of an earlier version")
     s.add_argument("--changed", help="the data movements a change changes")
     s.add_argument("--removed", help="the data movements a change removes")
+    s.add_argument("--small", help="a change to a built use case: how many of its changed movements are small, one thing changes")
+    s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are counted in another use case of the same request")
     s.add_argument("--actual", help="record the hours one use case, or the change to it, really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
     s.add_argument("--json", action="store_true")

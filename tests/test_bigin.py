@@ -744,13 +744,36 @@ class VaultCase(unittest.TestCase):
         self.assertEqual((change["cfp"], change["level"], change["hours"]), (3, "high", [9, 9, 9]))  # 3 x 1.5 x 2
         self.assertIn("the rate of new work", self.size("slot-booking")["change_rate_from"])
         text = self.sheet.read_text()
-        self.assertIn("| UC-001 from v1 | draft v2 | 2 | 1 | 0 | 3 | v2 | high v2 | 9 (9 to 9) |", text)
+        self.assertIn("| UC-001 from v1 | draft v2 | 2 | 1 |  | 0 |  | 3 | 3 | v2 | high v2 | 9 (9 to 9) |", text)
         self.assertIn("| 11 | v2 |", text)  # the whole use case after the change, next to the size of the change
         self.assertIn("Changes, not agreed yet", text)
         (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\nhours_per_cfp_change: [3, 5]\nhours_per_change: [4]\n---\n")
         self.assertEqual(self.size("slot-booking")["changes"][0]["hours"], [13, 16, 19])  # 3 x rate + 4
         self.edit(self.uc, "\nversion: 2", "\nversion: 3")
         self.assertTrue(self.size("slot-booking")["changes"][0]["stale"])
+
+    def test_a_small_change_and_one_counted_elsewhere_weigh_less(self):
+        self.built_vault()
+        self.change()
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp_change: [4]\nhours_per_change: [2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.assertEqual(self.run_cmd("size", "UC-001", "--small", "x").returncode, 2)
+        self.run_ok("size", "UC-001", "--added", "1", "--changed", "3", "--removed", "0", "--small", "2", "--elsewhere", "1")
+        change = self.size("slot-booking")["changes"][0]
+        self.assertEqual((change["cfp"], change["priced"], change["hours"]), (4, 3, [14, 14, 14]))  # no weight set: 3 x 4 + 2
+        (self.vault / "rate.md").write_text(
+            "---\nhours_per_cfp_change: [4]\nhours_per_change: [2]\nsmall_change_weight: [0.5]\n---\n")
+        change = self.size("slot-booking")["changes"][0]
+        self.assertEqual((change["cfp"], change["priced"], change["hours"]), (4, 2, [10, 10, 10]))  # 4 - 1 - 2 x 0.5
+        text = self.run_ok("size", "slot-booking", "--sheet")
+        self.assertIn("| UC-001 from v1 | draft v2 | 1 | 3 | 2 | 0 | 1 | 4 | 2 | v2 |", text)
+        self.assertIn("4 CFP changed, priced as 2", text)
+        self.run_ok("size", "UC-001", "--elsewhere", "4", "--small", "0")  # all of it is built in another use case
+        self.assertEqual(self.size("slot-booking")["changes"][0]["hours"], [2, 2, 2])  # still tested and released
+        old = "| UC-001 from v1 | draft v2 | 2 | 1 | 0 | 3 | v2 | high v2 | 9 (9 to 9) |  |  |  |"  # a sheet of 2.8.0
+        self.sheet.write_text(re.sub(r"^\| UC-001 from v1 .*$", old, self.sheet.read_text(), flags=re.M))
+        change = self.size("slot-booking")["changes"][0]
+        self.assertEqual((change["cfp"], change["level"], change["small"]), (3, "high", ""))
 
     def test_a_change_the_client_turns_down_is_taken_out(self):
         self.built_vault()
@@ -796,7 +819,7 @@ class VaultCase(unittest.TestCase):
         size = self.size("slot-booking")
         self.assertEqual(size["use_cases"][0]["state"], "built")
         self.assertEqual((size["changes"][0]["outcome"], size["changes"][0]["actual"]), ("built v2", "10"))
-        self.assertIn("| UC-001 from v1 |  | 2 | 1 |  | 3 | v2 |  |  | 10 | person | built v2 |", self.sheet.read_text())
+        self.assertIn("| UC-001 from v1 |  | 2 | 1 |  |  |  | 3 | 3 | v2 |  |  | 10 | person | built v2 |", self.sheet.read_text())
 
     def test_hours_of_a_first_build_record_the_version_in_production(self):
         self.new("feature", "Slot Booking")

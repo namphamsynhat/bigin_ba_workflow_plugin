@@ -141,6 +141,11 @@ INDEX.md                  generated: everything that exists, and what is waiting
   changes and removes, next to the size of the whole use case, with a rate of its own
   (`hours_per_cfp_change`) and a fixed part per change (`hours_per_change`). The use cases to test
   again are listed, not sized.
+- **A small change is not priced as a full point, and shared work is priced once.** COSMIC counts a
+  changed data movement as 1 point whether one field changes or all of it, and counts a rule that
+  five use cases apply five times. The count stays standard. The hours come from a `Priced as`
+  size: a movement where one thing changes weighs `small_change_weight` (0.5 until you set your
+  own), and work that one place in the code does for several use cases is counted in one of them.
 - **The estimate keeps its history.** A use case changes over time, before and after it is built.
   Each time one is counted at a new version, the sheet gets a line under `Estimate history`: the
   count before and now, the data movements added, changed and removed, the hours, and the Changelog

@@ -3,11 +3,12 @@ hours_per_cfp: [2]
 complexity_factors: [0.8, 1, 1.5, 2]
 hours_per_cfp_change: []
 hours_per_change: []
+small_change_weight: [0.5]
 ---
 
 # Estimate settings
 
-Four settings for every project that uses this plugin.
+Five settings for every project that uses this plugin.
 
 `hours_per_cfp` is how many hours your team needs for one COSMIC function point: a low and a high
 value, for example `[2, 5]`. One value, `[3]`, gives no range. Take it from your own finished work:
@@ -40,7 +41,7 @@ request, only the change is sized: the data movements added, changed and removed
 A change to live code has its own rate. It usually costs more per point than new work: the code must
 be understood first, and the whole use case is tested again, not only the part that changed.
 
-- Hours of a change = changed CFP × the factor of its level × `hours_per_cfp_change`, plus `hours_per_change`.
+- Hours of a change = its `Priced as` size × the factor of its level × `hours_per_cfp_change`, plus `hours_per_change`.
 - Empty → the rate of new work is used, and the report says so. Set it as soon as you can, from your
   own finished changes: total hours divided by total changed CFP.
 - A project with 5 or more finished changes of its own (`bigin size UC-### --actual <hours>` on a
@@ -49,6 +50,20 @@ be understood first, and the whole use case is tested again, not only the part t
 `hours_per_change` is the hours every change costs whatever its size: reading the code, the
 regression test, the release. One value, or a low and a high one. Empty → nothing is added. Without
 it a small change is priced too low: a change of 1 CFP is never one hour of work.
+
+`small_change_weight` is what a small change to one data movement counts, next to 1 for a full one.
+By the COSMIC rule a changed movement is 1 CFP whether one field changes or all of it, so a change
+request made of small edits is priced too high. The count stays as it is; the hours are taken from
+the `Priced as` size, where each small changed movement weighs this much.
+
+- A changed movement is small when one thing changes in it: one field, one check, one calculation,
+  one rule, or the text of a message. The `size-counter` agent marks it.
+- Empty → 1: a small change is priced like any other.
+- `0.5` is a first guess. Correct it from your own finished changes.
+
+One request can change several use cases through the same rule or the same field. When one place in
+the code does that work, it is priced once: in the first use case, and `Counted elsewhere` in the
+others. Every use case still gets `hours_per_change`, because each is tested again.
 
 The rate covers what a use case describes. Set-up, deployment, data migration and project management
 are outside it.
