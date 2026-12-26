@@ -1,0 +1,285 @@
+# Design: working with the vault from Obsidian
+
+Status: proposal, 2026-12-13. Nothing here is built yet.
+
+## 1. Goal
+
+A BA opens the project vault in Obsidian and does the daily work there: reads what came in, answers
+questions, reviews, approves, and starts the AI steps. No separate terminal window, no need to know
+the folder layout, and nothing a person does in Obsidian can quietly break the trace.
+
+## 2. Where the plugin stands today
+
+The vault is already plain Markdown with YAML frontmatter, so Obsidian opens it. What works and what
+does not:
+
+| Area | Today | In Obsidian |
+|------|-------|-------------|
+| Frontmatter (`id`, `type`, `status`, `version`, `feature`) | flat YAML | Works. Shows as Properties, can be filtered. |
+| Open questions (`- [ ] Q:` … `A:`) | typed answers are picked up by `process` | Works. A BA can type on the `A:` line. |
+| `INDEX.md` | generated, Markdown links | Works. Links are clickable. |
+| References (`UC-003`, `INT-004 #3`, `built_from: [UC-003@2]`) | bare ids, read by `bigin` | **Plain text.** No click, no backlinks, no graph. Nothing in the plugin mentions Obsidian or wikilinks. |
+| "What is waiting for me" | `bigin status`, `bigin questions` in a terminal | **Not visible** except the `Waiting` list in `INDEX.md`. |
+| Prototype (`02-design/prototypes/<slug>.html`) | "open in a browser" | **Obsidian does not render `.html`.** |
+| Running a skill | Claude Code in a terminal | **No way from inside Obsidian** without an extra plugin. |
+| Check after a write | `PostToolUse` hook on Claude's `Write`/`Edit` | **Does not run for an edit a person makes in Obsidian.** `INDEX.md` goes stale and errors are not seen. |
+| Change after approval | `bigin check` compares `version` with `approved_version` | **A hand edit that does not raise `version` is not detected.** The approved text can change with no trace. |
+| `## Raw` in an intake note | "never edit", by rule only | **Nothing stops or detects a hand edit.** |
+| Template hints (`<!-- … -->`) | stripped by `bigin` | Hidden in Reading view. To check: how they look in Live Preview. |
+
+The last three rows are the real risk. Obsidian makes hand editing easy, and the plugin's promises
+(trace, approval, word-for-word source) rest on edits going through the skills.
+
+## 3. Research: what Obsidian offers now
+
+Facts from the official help and the plugin pages, read on 2026-12-13. "Not stated" means the page
+is silent.
+
+**Obsidian itself**
+
+- **Bases** is a core plugin: database views (`table`, `list`, `cards`, `kanban`, `map`) over notes,
+  defined in a `.base` YAML file with `filters`, `formulas`, `properties`, `views`. Filters use
+  `file.inFolder("…")`, `note.status == "draft"`, `file.hasLink(…)`. A base can be embedded in a
+  note, and there `this` is the embedding note: `file.hasLink(this.file)` gives a backlinks table.
+  `file.links` includes links in frontmatter. `file.backlinks` exists but is marked slow.
+- **Properties**: types are text, list, number, checkbox, date, date & time, tags. One type per
+  property name for the whole vault. A link in a property must be quoted: `"[[Note]]"`. Nested
+  properties and Markdown in properties are not supported.
+- **Links**: wikilinks and Markdown links are both internal links. An alias does not make
+  `[[UC-003]]` resolve; picking an alias inserts `[[File name|UC-003]]`. Block ids (`^id`) do not
+  work on table rows, so a link cannot point at one step or one signal row. `|` in a table cell
+  must be written `\|`.
+- **Official CLI** (installer 1.12.7+, switched on in Settings → General; the app must be running):
+  `obsidian open path=…`, `property:set`, `backlinks`, `tasks`, `base:query … format=json`,
+  `command id=…`. The vault is taken from the current folder.
+- **Obsidian URI**: `obsidian://open?vault=…&file=…` opens a note from any link.
+- **Official agent skills** (`obsidianmd/obsidian-skills`): `obsidian-markdown`, `obsidian-bases`,
+  `json-canvas`, `obsidian-cli` and others, installable as a Claude Code plugin. They teach an agent
+  the exact file formats.
+
+**Claude Code inside Obsidian**: see section 4.3 for the comparison and the choice.
+
+**Prototype viewing**: several small plugins render a vault `.html` file in a frame (HTML Prototype
+Viewer, HTML Read and Edit). All are small (under 1,000 downloads) and warn that scripts in the page
+run inside the app. HTML External Opener (desktop) opens the link in the browser instead.
+
+**Buttons and macros** (QuickAdd, Shell Commands, Meta Bind): they can put a command on a hotkey or
+a button. Not needed for the first version; see section 6.
+
+## 4. Design
+
+Four parts. Each one stands alone, so they can ship one at a time.
+
+### 4.1 The vault reads well in Obsidian
+
+**Links without changing the text.** Keep bare ids in the body. They are what the skills, the
+helper and the client read, and the "no `|` in a cell" rule stays. Add a link layer that `bigin`
+generates:
+
+```yaml
+aliases: [UC-003]
+links:                                   # generated by bigin — never edit
+  - "[[INT-004-kickoff-call|INT-004]]"
+  - "[[BR-007-approval-limit|BR-007]]"
+  - "[[features/fault-report|fault-report]]"
+```
+
+- `links` holds every id the file names: its sources, rules, feature, `built_from`. `bigin check`
+  and the hook rewrite it, only when it changed.
+- Result: the backlinks pane on `UC-003` shows every design, story and note that uses it (what
+  `bigin trace` prints today), the graph shows the trace, and Bases can filter on it.
+- `aliases` makes the quick switcher find a file by its id.
+- To verify first: that links in a property feed the backlinks pane and the graph in the current
+  Obsidian. The help page does not say; Bases documents that `file.links` includes them.
+- A link to one step or one signal row is not possible in Obsidian (no block ids in tables). Links
+  go to the file; the row number stays in the text.
+
+**Prototype.** The design page gets one line the skill writes: a Markdown link to the `.html`
+file. With an HTML viewer plugin it opens in a tab; without one, Obsidian hands it to the browser.
+Recommend the browser as the default (HTML External Opener, or right-click → open in default app):
+the prototype stores review notes in the browser and "Copy feedback" needs the clipboard, and both
+are untested inside a frame.
+
+**Template hints.** Check how `<!-- … -->` looks in Live Preview. If it is noise, the skills delete
+a section's hint once the section is filled. Do not switch to `%% … %%`: it is Obsidian-only.
+
+### 4.2 A home page: what is waiting, without a terminal
+
+`bigin init --obsidian` (and `/bigin-ba:setup`) writes a `Home.md` and a `_views/` folder of
+`.base` files. All are generated and safe to delete.
+
+| View | Base filter | For |
+|------|-------------|-----|
+| Inbox | `type == "intake"`, `status == "raw"` | "what came in" |
+| To review | `status == "draft"`, `open_questions == 0`, type is use case, rule, design, story | "what I can approve" |
+| Waiting on answers | `open_questions > 0`, grouped by `feature` | "what I must answer" |
+| Stale | `stale == true` | "what must be refreshed" |
+| By feature (kanban) | grouped by `status` | project overview |
+| On every feature page | embedded base: `file.hasLink(this.file)` | everything that belongs to this feature |
+
+Questions, proposals and stale flags live in the body, where Bases cannot see them. So `bigin`
+writes four derived properties into the frontmatter of each file, only when a value changed:
+`open_questions`, `proposals`, `assumptions_high`, `stale`. `INDEX.md` stays as it is, for people
+who do not use Obsidian and for the skills.
+
+The official `obsidian-bases` skill is the reference for the `.base` syntax; write the files with
+it loaded and test them with `obsidian base:query`.
+
+### 4.3 Doing the work from Obsidian
+
+**The tool: Claude Sidebar, with Claude Code IDE beside it.**
+
+What our plugin needs from the tool, and what each one gives (read on 2026-12-13; "not stated"
+means the project's pages are silent, not that it fails):
+
+| | Claude Sidebar | Terminal | Claudian | Agent Client | Agent Sidebar |
+|---|---|---|---|---|---|
+| What it is | a terminal in the sidebar, made for agent CLIs | a general terminal in Obsidian | a chat panel on the Claude Agent SDK | a chat panel over the Agent Client Protocol | a chat panel on the Claude Agent SDK |
+| Downloads · version | 100k · 1.11.10, updated last week | 505k · 3.30.1, updated last week | 2.9M · 2.3.58, a release every 1 to 2 days | not shown · 0.13.2 (15 Nov), 2.5k stars | 126 · 0.1.5, still in community review |
+| `/bigin-ba:*` skills from a marketplace plugin | yes: it is the CLI | yes: it is the CLI | not stated. The issue asking to list plugin commands (#788) was closed as stale | not stated. The adapter fixed scoped-command bugs on 10 Dec | not stated |
+| Our `PostToolUse` hook | yes | yes | not stated (only `Stop` hooks are mentioned) | not stated | not stated |
+| Choice questions (`AskUserQuestion`) | yes | yes | yes, since Jan 2026; several display bugs fixed since | the adapter handles them; how the panel shows them is not stated | not stated |
+| Subagents | yes | yes | yes | yes (shown nested) | not stated |
+| Sends the open note or the selection | by command: "Send file path", "Send selection" | no | selection, inline edit with diff | the active note is attached, with the selected lines | not stated |
+| Login | the `claude` CLI's own login | the same | subscription or API key | CLI login or API key | its README warns that SDK tools may need an API key |
+| Extra needs on macOS | Python 3, which `bigin` needs anyway | none | Obsidian 1.13.0 or newer | Node, and `npm install -g @agentclientprotocol/claude-agent-acp` | none |
+| Licence | MIT | AGPL-3.0 | MIT | Apache-2.0 | MIT |
+
+Why Claude Sidebar:
+
+1. **It cannot drift from the plugin.** It runs the same `claude` the team already has. Skills,
+   the hook, the five agents and the choice questions work as tested, and keep working after every
+   Claude Code update. Each chat panel rebuilds the screen on top of an SDK and trails behind it:
+   for all three, support for marketplace plugins and for our hook is not documented.
+2. **It is made for this job.** Commands for a new agent tab, resume the last conversation, send
+   the file path, send the selection; several tabs; hotkeys of the team's choice. Terminal is a
+   plain shell: more downloads, but the BA would type `claude` and paths by hand, and its licence
+   is AGPL.
+3. **Nothing new to install.** Its one requirement is Python 3, which `bigin` already needs. The
+   team is mostly on macOS, where this works out of the box; a Windows user also needs `pywinpty`.
+4. **The team accepts a terminal in the sidebar** (decided 2026-12-13).
+
+**Claude Code IDE** (25k downloads, read-only, local) goes beside it: after `/ide`, Claude sees the
+open note and the selection, so "approve this" needs no id. It never writes to the vault.
+
+**Claudian is the one to watch.** It is the most used and the nicest for a person who dislikes a
+terminal, and it does show choice questions. Three things keep it from being the default today:
+plugin commands and plugin hooks are not documented, it needs Obsidian 1.13 (this machine has
+1.11.7), and a release every day or two means the team's setup changes under them. Test it in the
+spike; if `/bigin-ba:process` and the hook work, offer it as the second supported setup.
+
+Start Claude Sidebar in the vault's root folder, not in a note's folder: `bigin` finds the vault
+from the current folder upward, so either works, but the project's `CLAUDE.md` and settings load
+from the root. The README says which command to use ("Open agent in project", pointed at the vault).
+
+**Skills that know "this note".** Today `approve`, `answer`, `design`, `stories`, `estimate` and
+`client-view` need an id or a feature slug. Add one line to each: with no argument, use the note
+the person has open (from the IDE bridge or the panel's attached note), and say which one before
+doing anything. `approve` still asks the person to decide; nothing about rule 5 changes.
+
+**Plain words.** The BA types "process", "what is waiting", "approve this", "answer the
+questions". The skill descriptions already match these; `approve` and `setup` stay
+person-only (`disable-model-invocation`), so those two are typed as commands.
+
+**Showing results.** When a skill ends, it names the files it wrote as vault paths. In a panel
+they are clickable. Where the Obsidian CLI is switched on, the skill may also run
+`obsidian open path=…` for the one file the person should read next (the review card's file, the
+new design). Optional, and skipped silently when the CLI is missing.
+
+**Typing instead of chatting.** This already works and should be said out loud in the vault's
+`CLAUDE.md` and the README: type the answer on the `A:` line in Obsidian, then say "process".
+
+### 4.4 Hand edits are safe
+
+Obsidian makes every file editable. Three guards, all in `bin/bigin`:
+
+1. **Approval is tied to the text.** `bigin approve` also writes `approved_hash`, a hash of the
+   body without the generated parts. `bigin check` compares it. An approved file whose text
+   differs is reported as "changed by hand after approval", and `process` handles it as rule 6
+   says: back to `draft`, `version` up by 1, a Changelog line "edited by hand, <date>". A
+   `status: approved` set by hand in the Properties panel fails the same check, because no hash
+   matches.
+2. **The source is tied to the text.** `bigin new int` and `bigin attach` record a hash per `SRC`
+   block. `bigin check` reports a changed block as an error and names it. The fix is the person's:
+   restore it from git, or withdraw the note.
+3. **The check runs without Claude writing.** Add a `SessionStart` hook that runs `bigin check`
+   and refreshes `INDEX.md`, the `links` and the derived properties. Whatever was edited by hand
+   since the last session is caught before any skill runs. `process` does the same as its first step.
+
+An edit a person makes to a **draft** is fine and needs no guard: `process` reads it like any
+other text. Say so in `CLAUDE.md`, with one rule: new facts from the client still go through intake.
+
+### 4.5 A team on one vault
+
+- Keep the vault in git, as today; the Obsidian Git plugin gives pull and push inside Obsidian. The
+  setup skill already asks before any commit.
+- Commit `.obsidian/` settings the team should share (core plugins on, Bases on, the plugin list),
+  and ignore `.obsidian/workspace*.json`.
+- Generated files change on every run and will conflict: `INDEX.md`, `Home.md`, `_views/`. Add
+  them to `.gitignore` in the vault and rebuild them with the `SessionStart` hook.
+- The generated `links` and derived properties sit inside tracked files. Writing them only when
+  the value changed keeps the diffs small. This is the part most likely to annoy; watch it in the
+  first real project.
+- Mobile: reading, typing answers and the Bases views work. Every agent panel is desktop only.
+
+## 5. What changes in the plugin
+
+| Phase | Change | Files |
+|-------|--------|-------|
+| 0. Spike (half a day) | Open the FlightFault test vault in Obsidian. Check: property links in backlinks and graph; hints in Live Preview; the prototype and "Copy feedback" in a viewer plugin; `/bigin-ba:process` and `/bigin-ba:answer` in Claude Sidebar with Claude Code IDE; then the same two in Claudian. | none |
+| 1. Safe to edit | `approved_hash`, source hashes, `SessionStart` hook. Useful without Obsidian too. | `bin/bigin`, `hooks/hooks.json`, `tests/`, `reference/rules.md` §3 |
+| 2. Reads well | `aliases`, generated `links`, derived properties, prototype link on the design page. | `bin/bigin`, `templates/*`, `skills/design/SKILL.md`, `tests/` |
+| 3. Home page | `bigin init --obsidian`: `Home.md`, `_views/*.base`, the embedded base on the feature template, `.gitignore` lines. | `bin/bigin`, `templates/`, `skills/setup/SKILL.md` |
+| 4. Work from Obsidian | "this note" in six skills, optional `obsidian open`, an Obsidian section in the README and in `templates/vault-claude.md`. | `skills/*/SKILL.md`, `README.md`, `templates/vault-claude.md` |
+
+Phase 1 comes first because it closes a hole that exists today, with or without Obsidian.
+
+## 6. Left out on purpose
+
+- **Our own Obsidian plugin** (buttons such as "Approve", a questions panel). It would be the
+  smoothest, but it is a second codebase in TypeScript with its own releases. Revisit when the
+  team has used phases 1 to 4 on a real project and can say what still hurts.
+- **Buttons through Meta Bind, QuickAdd or Shell Commands.** Three more plugins for every BA to
+  install, to save typing one word in the panel.
+- **Wikilinks in the body.** They would make ids clickable in place, but they put `\|` into every
+  table, break the files for readers outside Obsidian, and make the client-facing text harder to
+  copy. The generated `links` property gets the backlinks and the graph without that cost.
+- **Canvas maps of a feature.** Nice to look at; the graph and the embedded base show the same.
+- **Dataview.** Bases is core and covers the views.
+
+## 7. Decisions (2026-12-13)
+
+1. **Git** syncs the team vault. Section 4.5 stands as written.
+2. **A terminal in the sidebar is acceptable.** Claude Sidebar is the supported tool; a chat panel
+   is not required for the first version.
+3. **`bigin` may write generated properties** into tracked files: `aliases`, `links`,
+   `open_questions`, `proposals`, `assumptions_high`, `stale`.
+4. **macOS first.** Windows is documented as "works, with `pywinpty`", and not tested by us.
+
+Still open: the checks in the spike (phase 0). Two version notes for it: the official Obsidian CLI
+needs the 1.12.7 installer and Claudian needs 1.13.0; this machine has Obsidian 1.11.7. Bases and
+Claude Sidebar do not need the update, so only the optional `obsidian open` step waits for it.
+
+## 8. Sources
+
+- Obsidian help: [CLI](https://obsidian.md/help/cli) · [Bases](https://obsidian.md/help/bases) ·
+  [Bases syntax](https://obsidian.md/help/bases/syntax) · [Properties](https://obsidian.md/help/properties) ·
+  [Aliases](https://obsidian.md/help/aliases) · [Links](https://obsidian.md/help/links) ·
+  [Syntax](https://obsidian.md/help/syntax) · [URI](https://obsidian.md/help/uri) ·
+  [Callouts](https://obsidian.md/help/callouts)
+- Agent skills: [obsidian-skills](https://github.com/kepano/obsidian-skills)
+- Claude Code in Obsidian: [Claudian](https://github.com/YishenTu/claudian) ·
+  [Agent Client](https://github.com/RAIT-09/obsidian-agent-client) ·
+  [Claude Sidebar](https://github.com/derek-larson14/obsidian-claude-sidebar) ·
+  [Claude Code IDE](https://community.obsidian.md/plugins/claude-code-ide) ·
+  [Terminal](https://github.com/polyipseity/obsidian-terminal) ·
+  [Agent Sidebar](https://community.obsidian.md/plugins/agent-sidebar) ·
+  [Sidecar Agent](https://community.obsidian.md/plugins/sidecar-agent) ·
+  [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) ·
+  [Claude Code Skills](https://community.obsidian.md/plugins/claude-code-skills)
+- HTML in the vault: [HTML Prototype Viewer](https://community.obsidian.md/plugins/html-prototype-viewer) ·
+  [HTML Read and Edit](https://community.obsidian.md/plugins/html-read-edit) ·
+  [HTML External Opener](https://community.obsidian.md/plugins/html-external-opener)
+- Buttons and macros: [QuickAdd](https://github.com/chhoumann/quickadd) ·
+  [Shell Commands](https://github.com/Taitava/obsidian-shellcommands) ·
+  [Meta Bind](https://github.com/mProjectsCode/obsidian-meta-bind-plugin)
