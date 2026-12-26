@@ -27,7 +27,7 @@ stands, and the report says what may still change.
 2. **Pick what to measure:** each use case with an empty `CFP` cell, or with `(stale)` after its
    version. Skip a use case with no steps yet, and say so. **Pick what to assess** the same way,
    from the `Complexity` cell. For a change, pick it when its `Change CFP` or `Complexity` cell in
-   the changes table is empty or `(stale)`.
+   the changes table is empty or `(stale)`, or the totals list it as `not marked`.
 3. **Assess against the code.** If any use case is picked for it, start the `bigin-ba:solution`
    skill with the Skill tool, for the whole feature at once. It reads the use cases next to the
    code at `codebase` of `bigin.md`, writes how each one can be built - what is reused, what

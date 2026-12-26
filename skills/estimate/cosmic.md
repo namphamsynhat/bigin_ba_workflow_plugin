@@ -94,20 +94,28 @@ When the rules the use case lists also changed, read their old text in `08-histo
 
 For the estimate skill, after every agent has returned. The agent does not do this.
 
-1. Put the tables of all changes side by side. Rows of different use cases with the same cause,
-   the same type and the same object of interest are one piece of work when one place in the code
-   does it. `Work shared by several changes` in the technical assessment says so for each cause.
-2. Keep such a row in the use case with the lowest id. In each other use case it is counted
-   elsewhere: write `counted in UC-###` in its `Change` cell of the block under `## Measurements`.
-3. The assessment shows each use case has its own code, or no code was read → count the row in
-   each use case, and say so in the report.
+1. Put the tables of all changes side by side. Rows of different processes - in one use case or
+   in several - with the same cause, the same type and the same object of interest are one piece
+   of work when one place in the code does it. `Work shared by several changes` in the technical
+   assessment says so for each cause.
+2. Keep such a row once: in the use case with the lowest id, in its first process. Every other
+   such row is counted elsewhere: write `counted in UC-### FP<n>` in its `Change` cell of the
+   block under `## Measurements`.
+3. The assessment shows each has its own code, does not name the cause, or no code was read →
+   count every row, and say so in the report. The same cause alone is never enough.
 4. Record each change with `--small <s>`, the number of its rows marked `changed, small`, and
    `--elsewhere <e>`, the number of its rows counted elsewhere. A row that is both goes in `<e>`
-   only. Always give both, `0` when there are none.
+   only. Always give both, `0` when there are none: a change recorded without them is priced in
+   full, and `bigin size` lists it as not marked.
+5. `bigin size` warns when the old total + added − removed is not the new total. Then the agent's
+   table is wrong: have it counted again before you report hours.
+
+A use case holds one open change: everything edited since the version in production. Two requests
+on the same use case are sized together. Say so in the report when the Changelog shows more than one.
 
 The count of a change is not lowered by this. The hours are taken from `Priced as`: a small
 changed movement weighs `small_change_weight` of the plugin's `reference/estimate.md`, and a row
-counted elsewhere weighs nothing.
+counted elsewhere weighs nothing. Example 6 in `examples.md` works one request through three use cases.
 
 ## Examples
 

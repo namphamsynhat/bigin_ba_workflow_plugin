@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -513,6 +514,90 @@ def over_budget(docs):
     return {slug: (n, must) for slug, (n, must) in count.items() if n > max(MAX_FEATURE_QUESTIONS, must)}
 
 
+# ---------- one subject, in every feature ----------
+
+COMPARE_SINCE = "2026-12-25"  # a rule from before `compared:` existed is followed once it changes on or after this day
+CHANGE_RE = re.compile(r"^- v(\d+) \((\d{4}-\d{2}-\d{2})\)", re.M)
+APART = ("Changelog", "Open questions", "Open Questions", "Discussion")  # not what the file says the system does
+NEAR_RULES, NEAR_USE_CASES, NEAR_TWINS = 12, 6, 3
+# the words of our own forms, not of the subject: "(owner: client)", "(risk: high)", "— why:", "assumed A1"
+FORM_RE = re.compile(r"\((?:owner|risk|ref):[^)]*\)|— (?:why|if wrong):|^#+ .*$|\b(?:assumed|proposed)\b|\(must\)|\(confirm\)", re.I | re.M)
+
+
+def stems(text):
+    """What carries the subject of a text: its words, plurals folded ('bookings' meets 'booking'), and each
+    pair of words that stand close together in one sentence ('create two bookings' meets 'create one new
+    booking'). A pair is far rarer than its two words, so it says more about the subject."""
+    out = set()
+    for sentence in re.split(r"[.;:!?|\n]+", ID_RE.sub(" ", text).lower()):
+        found = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+                 for w in re.findall(r"[a-z][a-z0-9]{2,}", sentence)]
+        found = [w for w in found if w not in COMMON]
+        out.update(found)
+        out.update(" ".join(sorted((a, b))) for i, a in enumerate(found) for b in found[i + 1:i + 4] if a != b)
+    return frozenset(out)
+
+
+def says(doc):
+    """What a rule or a use case says: its title and its text, without its questions and its history."""
+    body = doc.clean
+    for name in APART:
+        body = re.sub(rf"^## {name}\s*$.*?(?=^## |\Z)", "", body, flags=re.M | re.S)
+    return stems(f"{doc.title} {FORM_RE.sub(' ', body)}")
+
+
+def uncompared(doc):
+    """True for a rule that was added or changed and not yet read against the rules on the same subject."""
+    if doc.type != "rule" or doc.status == "removed":
+        return False
+    done = doc.meta.get("compared")
+    if done is None:  # written before the plugin kept this: followed from its next change on
+        when = dict(CHANGE_RE.findall(doc.section("Changelog"))).get(str(doc.version()), "")
+        return when >= COMPARE_SINCE
+    return not (done.isdigit() and doc.same_text(done))
+
+
+def near(target_words, docs, skip=None, linked=()):
+    """Rules and use cases, in every feature, that may speak on the same subject as these words.
+    Returns (score, doc, words shared) lists for rules and for use cases, the closest first. A word counts
+    for more the fewer files use it. A reader decides: these are candidates, not findings."""
+    pool = [(d, says(d)) for d in docs if d.type in ("rule", "use-case") and d.status != "removed" and d is not skip]
+    count = {}
+    for _, w in pool:
+        for word in w:
+            count[word] = count.get(word, 0) + 1
+    total = len(pool) + 1
+
+    def weight(word):
+        return math.log(1 + total / (1 + count.get(word, 0))) ** 2
+
+    def size(w):
+        return math.sqrt(sum(weight(word) for word in w)) or 1
+
+    mine, out = size(target_words), {"rule": [], "use-case": []}
+    for d, w in pool:
+        both = target_words & w
+        if len(both) < 2:
+            continue
+        score = sum(weight(word) for word in both) / (mine * size(w))
+        if d.id in linked:  # already tied to it by a use case: more likely to be about the same thing
+            score *= 1.5
+        shown = sorted(both, key=lambda word: (" " not in word, -weight(word), word))  # the pairs first: they say why
+        out[d.type].append((score, d, shown))
+    return [sorted(out[k], key=lambda x: (-x[0], x[1].id)) for k in ("rule", "use-case")]
+
+
+def tied(target, docs):
+    """{id: the use case that ties it to the target} for each rule applied together with the target."""
+    ids, out = by_id(docs), {}
+    around = [d for d in docs if d.type == "use-case" and (target.id in d.refs() or d is target)]
+    for uc in around:
+        for ref in sorted(uc.refs()):
+            if ref != target.id and ids.get(ref) is not None and ids[ref].type == "rule":
+                out.setdefault(ref, uc.id)
+    return out
+
+
 # ---------- checks ----------
 
 def replaced(doc, ids):
@@ -564,6 +649,9 @@ def check_doc(doc, ids, features):
     if doc.type in ("use-case", "story") and len(doc.section("Summary").split()) > SUMMARY_WORDS:
         warn.append(f"summary is {len(doc.section('Summary').split())} words (at most {SUMMARY_WORDS}): "
                     "it is what people read first")
+    if uncompared(doc):
+        warn.append(f"version {doc.version()} was not read against the rules on the same subject in other features: "
+                    f"`bigin near {doc.id}`, read what it lists, then `bigin near {doc.id} --compared`")
     if doc.type in ("use-case", "rule") and doc.status != "removed" and not doc.meta.get("sources"):
         warn.append("no sources: nobody asked for this in the inbox")
     if doc.type == "use-case" and doc.status != "removed":
@@ -791,6 +879,14 @@ def waiting(docs, vault=None):
             answered[q["doc"].id] = answered.get(q["doc"].id, 0) + 1
     steps.append(("apply — answers not written into the text yet",
                   [f"{doc_id}: {n} answer(s)" for doc_id, n in sorted(answered.items())]))
+
+    loose = {}
+    for d in live:
+        if uncompared(d):
+            loose.setdefault(d.feature or "?", []).append(d.id)
+    steps.append(("compare — rules added or changed, not read yet against the same subject in other features "
+                  "(bigin near <id>; /bigin-ba:draft)",
+                  [f"{slug}: {len(v)} — {some(v)}" for slug, v in sorted(loose.items())]))
 
     steps.append(("trim — more open questions than a person can answer (rules section 5)",
                   [f"{slug}: {n} open questions, at most {max(MAX_FEATURE_QUESTIONS, must)}"
@@ -1910,7 +2006,8 @@ def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
                  status=f"{d.status} v{d.version()}" if d else "", title=d.title if d else "",
                  stale=bool(d and cfp is not None and not d.same_text(c["at"][1:])),
                  assess_again=bool(d and level and not d.same_text(assessed_at[1:])),
-                 agreed=bool(d and d.status == "approved"))
+                 agreed=bool(d and d.status == "approved"),
+                 unmarked=bool(d and cfp and not c["small"] and not c["elsewhere"]))  # counted before 2.9.0: priced in full
         c["hours"] = ([round(c["priced"] * c["factor"] * r + f) for r, f in zip(per_change, fixed)]
                       if d and cfp and per_change else None)  # nothing left to price → the fixed part: it is still tested and released
     own = [d for d in live if d.feature == slug or slug in d.meta.get("features", [])]
@@ -1968,7 +2065,8 @@ def size_lines(size):
                 "_A use case that runs in production is not built again. Only its change is sized: the data movements",
                 "added, changed and removed. The CFP column above is the size of the whole use case after the change.",
                 "`Of which small` are changed movements where one thing changes. `Counted elsewhere` are movements whose work",
-                "is counted in another use case of the same request. `Priced as` is the size the hours are taken from._", "",
+                "is counted once in another row: another process, or another use case of the same request. `Priced as` is",
+                "the size the hours are taken from._", "",
                 "| Change | Status | Added | Changed | Of which small | Removed | Counted elsewhere | Change CFP | Priced as "
                 "| Counted at | Complexity | Hours | Actual hours | Built by | Outcome |",
                 "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -2017,6 +2115,10 @@ def size_lines(size):
         todo = [c["id"] for c in part if c["cfp"] is None or c["stale"]]
         if todo:
             line += f". Change not counted, or counted before the last edit: {some(todo)} (/bigin-ba:estimate)"
+        unmarked = [c["id"] for c in part if c["unmarked"] and c["id"] not in todo]
+        if unmarked:
+            line += (f". Small changes and shared work not marked, so priced in full: {some(unmarked)} "
+                     "(count again: /bigin-ba:estimate)")
         unassessed = [c["id"] for c in part if not c["level"]]
         if unassessed:
             line += f". Complexity not assessed, counted as medium: {some(unassessed)}"
@@ -2127,7 +2229,15 @@ def cmd_size(args):
         weighed = {k: setting.pop(k) for k in ("small", "elsewhere") if k in setting}
         if weighed and not change:
             die(f"--small and --elsewhere say how a change to a built use case is priced, and {target.id} is not one")
-        main, cells, note = {}, {**counted, **weighed} if change else {}, ""
+        # a new count takes the marks of the old one with it: they are given again, or the change is priced in full
+        main, cells, note = {}, {**(dict(small="", elsewhere="") if counted else {}), **counted, **weighed} if change else {}, ""
+        if change and counted and "cfp" in setting:  # the agent's check: old total + added − removed = new total
+            old = next((number(e["cfp"]) for e in reversed(read_log(sheet))
+                        if e["id"] == target.id and e["version"] == f"v{built}"), None)
+            new = old is not None and old + (number(counted.get("added")) or 0) - (number(counted.get("removed")) or 0)
+            if old is not None and new != number(setting["cfp"]):
+                print(f"warn  the count does not add up: {fmt(old)} CFP in production (v{built}) + added − removed = {fmt(new)}, "
+                      f"not {setting['cfp']}. Check the agent's table before you use the hours", file=sys.stderr)
         if counted and change:
             cells["at"] = f"v{now}"
         if "cfp" in setting or counted:
@@ -2449,6 +2559,63 @@ def cmd_trace(args):
             print(line(d))
 
 
+def cmd_near(args):
+    vault = need_vault(args)
+    docs = load(vault)
+    target = by_id(docs).get(args.id) if args.id else None
+    if args.id and (not target or target.type not in ("rule", "use-case")):
+        die(f"{args.id}: give the id of a rule or a use case, or --text \"<what it says>\"", 1)
+    if not target and not args.text:
+        die("give the id of a rule or a use case, or --text \"<what it says>\"")
+    if args.compared:
+        if not target or target.type != "rule":
+            die("--compared records that a rule was read against what this command lists: give a BR id")
+        with locked(vault):
+            text = set_front(target.path.read_text(encoding="utf-8"), "compared", str(target.version()))
+            target.path.write_text(text, encoding="utf-8")
+        write_index(vault, load(vault))
+        print(f"{target.id}: version {target.version()} recorded as read against the rules on the same subject")
+        return
+    linked = tied(target, docs) if target else {}
+    rules, cases = near(says(target) if target else stems(args.text), docs, skip=target, linked=linked)
+    # A rule is short, and the rule it contradicts may share few words with it. The use cases are long: the
+    # one that does the same job in another feature is found far more surely, and it lists the rule we miss.
+    twins = {}
+    for uc in ([d for d in docs if d.type == "use-case" and d.status != "removed" and target.id in d.refs()]
+               if target and target.type == "rule" else []):
+        if uc.feature == target.feature or not target.feature:
+            for found in near(says(uc), docs, skip=uc)[1][:NEAR_TWINS]:
+                if target.id not in found[1].refs():
+                    twins.setdefault(found[1].id, (uc.id, found))
+    listed = {d.id for _, d, _ in cases[:len(cases) if args.all else args.n or NEAR_USE_CASES]}
+    extra = [found for twin, (_, found) in sorted(twins.items()) if twin not in listed]
+    if target:
+        print(f"{target.id} — {target.title} [{target.type}, {target.status} v{target.version()}, {target.feature or 'no feature'}]\n")
+
+    def show(found, limit, name, more=()):
+        first = found if args.all else found[:limit]
+        print(f"{name} that may speak on the same subject, in every feature ({len(first) + len(more)} of {len(found)}):")
+        for n, (_, d, both) in enumerate([*first, *more]):
+            why = f"  · applied with it in {linked[d.id]}" if d.id in linked else ""
+            what = f"shares: {', '.join(both[:6])}"
+            if d.id in twins:
+                why += f"  · does much the same as {twins[d.id][0]}, which applies it: read its steps and its Rules table"
+                if n >= len(first):  # found through that use case, so these are the words the two use cases share
+                    what = f"shares with {twins[d.id][0]}: {', '.join(both[:6])}"
+            print(f"  {d.id}  {d.status} v{d.version()}  {d.feature or '-'}  {d.title}\n      {what}{why}  ({d.rel})")
+        if not (first or more):
+            print("  none")
+        print()
+
+    show(rules, args.n or NEAR_RULES, "Rules")
+    show(cases, args.n or NEAR_USE_CASES, "Use cases", extra)
+    print("Candidates, picked by the words they share, the closest first: the script cannot judge meaning. Read each "
+          "one against the text: how many, who, when, in what order. For a use case in another feature, read its "
+          "steps and its Rules table. Different answer → rules section 3.")
+    if target and target.type == "rule" and uncompared(target):
+        print(f"When you have read them: bigin near {target.id} --compared")
+
+
 def main():
     p = argparse.ArgumentParser(prog="bigin", description=__doc__.split("\n")[0])
     p.add_argument("--vault", help="vault folder (default: found from the current folder)")
@@ -2534,7 +2701,7 @@ def main():
     s.add_argument("--changed", help="the data movements a change changes")
     s.add_argument("--removed", help="the data movements a change removes")
     s.add_argument("--small", help="a change to a built use case: how many of its changed movements are small, one thing changes")
-    s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are counted in another use case of the same request")
+    s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are the same work as one counted already, in another process or use case")
     s.add_argument("--actual", help="record the hours one use case, or the change to it, really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
     s.add_argument("--json", action="store_true")
@@ -2554,6 +2721,14 @@ def main():
     s = sub.add_parser("trace", help="what an id or feature uses, and what uses it")
     s.add_argument("id")
     s.set_defaults(fn=cmd_trace)
+
+    s = sub.add_parser("near", help="rules and use cases in every feature that may speak on the same subject as a rule, a use case or a sentence")
+    s.add_argument("id", nargs="?", help="a rule or a use case")
+    s.add_argument("--text", help="a sentence to look for instead, such as a signal not drafted yet")
+    s.add_argument("-n", type=int, help=f"how many of each to list (default: {NEAR_RULES} rules, {NEAR_USE_CASES} use cases)")
+    s.add_argument("--all", action="store_true", help="list every candidate")
+    s.add_argument("--compared", action="store_true", help="record that this version of the rule was read against what the command lists")
+    s.set_defaults(fn=cmd_near)
 
     s = sub.add_parser("hook", help="PostToolUse hook entry (reads JSON on stdin)")
     s.set_defaults(fn=cmd_hook)

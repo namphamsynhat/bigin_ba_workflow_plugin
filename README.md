@@ -153,6 +153,11 @@ INDEX.md                  generated: everything that exists, and what is waiting
 - **A change the client turns down leaves no trace in the requirement.** `bigin` keeps the text of
   every approved version in `08-history/`. `bigin restore` puts it back as a new version, with its
   approval, and keeps the text that was taken out in case the client asks again.
+- **Two rules that disagree.** A rule in one feature may say something else than a rule in another.
+  `bigin near BR-012` lists the rules and use cases in every feature that may speak on the same
+  subject. Draft and the second reader run it for every rule that is added or changed, and
+  `bigin status` lists under `compare` the rules nobody has read this way yet. `bigin check` reads
+  ids and links, not meaning: `ok` never says that two rules agree.
 - **MVP.** `/bigin-ba:handoff` writes a build pack from the approved use cases: brief, use cases with
   full rule text, data, screens, acceptance scenarios, and the list of what may still change. It may
   go out with unconfirmed proposals. Point any development plugin at its `README.md`.

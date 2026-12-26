@@ -22,6 +22,7 @@ needs a person is written down as a question and asked once, at the end.
    | research | `/bigin-ba:research` — the field's knowledge, before the drafting that uses it |
    | draft | `/bigin-ba:draft` |
    | apply | `/bigin-ba:draft` — a person answered; write the answers into the text |
+   | compare | `/bigin-ba:draft` — a rule was added or changed and nobody has read it against the rules on the same subject in other features (`bigin near <id>`, rules section 3) |
    | trim | the feature asks more than 5 open questions: bring it back under as rules section 5 says — merge the ones that ask for the same decision (`bigin questions --alike --feature <slug>`), then move the least important ones down to proposals or assumptions. Never cut a `(must)` question |
    | answer | nothing now — the questions are asked at the end (step 6) |
    | confirm | nothing now — the work goes on, only the stories wait; asked at the end (step 6) |

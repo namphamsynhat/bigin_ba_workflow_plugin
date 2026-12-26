@@ -13,6 +13,8 @@ Answer from the vault only, and show where each statement comes from.
 1. **Find it.** Start from `INDEX.md`. Search the vault for the terms in the question and for their
    `Also called` names in `01-requirements/GLOSSARY.md`.
    - "What does X touch / what breaks if X changes" → `bigin trace <id or feature>`
+   - "Does anything else say something about X / does this contradict another rule" →
+     `bigin near <BR-### or UC-###>`, or `bigin near --text "<the sentence>"`: it looks in every feature
    - "What is open / what are we waiting for" → `bigin questions` and `bigin status`
    - "What does the manual / the template say" → the card in `07-library/`: its outline, then
      the text copy of that part. Cite it as `(REF-002@1 §4.2)`

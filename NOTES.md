@@ -337,10 +337,61 @@ five use cases was counted five times, though one place in the code applies the 
   case with the lowest id, `--elsewhere` in the others. No code read → counted in each.
 - A change with nothing left to price still gets `hours_per_change`: it is tested and released.
 - A sheet of 2.8.0 is still read; its rows get the new columns on the next `bigin size --sheet`.
+- Audit of 2026-12-25, fixed: shared work is found between the processes of one use case too, not
+  only between use cases. A new count clears the marks of the old one, and a change with no marks
+  is listed as `not marked`, so a change counted before 2.9.0 is picked up again instead of staying
+  priced in full. `bigin size` warns when old total + added − removed is not the new total.
+  `hours_per_change` is per changed use case: what a request costs once is kept out of it. The
+  example shows every row, because a table of changed rows only cannot be checked.
+- Checked on the UC-012 count that started this (3 added, 27 changed, `high`, 2 hours per point):
+  30 CFP and 90 hours before; with 23 of the changed rows marked small, priced as 18.5 and 56 hours.
+- **Open, not fixed.** One use case holds one open change, so two requests on it are sized
+  together. The assessment and the count run at the same time, so the assessment may not name a
+  cause the agents found: that work is then counted in each row. Hours are rounded to whole hours.
+  The rate learned from finished changes uses the weight of the day it is read, not of the day the
+  change was counted. The technical assessment covers one feature: a request across features is
+  compared by the estimate skill, with no assessment that spans them.
 - **Limits.** Small or not is a judgement of the agent, bound by one rule (one thing changes) and
   listed under `Doubts` when unsure. New work is not deduplicated: two new use cases that reuse the
   same behaviour are told apart by the complexity level, not by the count. 0.5 is a guess, not a
   measured value. **Not tested on a real vault.**
+
+## Rules that disagree across features (added 2026-12-25, 2.10.0)
+
+On a real vault (2,115 rules, 110 features) a new rule said that household goods and vehicle
+shipping get two bookings. An older rule in another feature still said one booking per offer, and a
+third still warned that the other service is cancelled. `bigin check` said `ok`. Nothing was
+broken in the plugin's own terms: no step ever looked outside the feature being drafted.
+
+- Draft checked the use cases and rules of one feature together. The `spec-reviewer` read a use
+  case against its source notes, and never the rules it lists. Extract's conflict check relied on
+  what the AI remembered of the vault. `bigin check` reads ids and links, not meaning.
+- `bigin near <BR or UC>` lists the rules and use cases in every feature that may speak on the same
+  subject: by the words they share, weighed by how rare each is, and by pairs of words that stand
+  close together. `--text "<sentence>"` does it for a signal not drafted yet.
+- Draft runs it for each rule it adds or changes and settles what differs (rules section 3, "One
+  subject, one answer"). The reviewer runs it too, and has a new finding, `conflict`. Extract runs
+  it for `rule` and `decision` rows. Draft no longer tells the reviewer which rules to look at.
+- A rule keeps `compared: <version>`, set by `bigin near BR-### --compared`. `bigin status` has a
+  `compare` line for rules added or changed and not read yet; `bigin check`, the card and
+  `bigin approve` warn. It never stops an approval.
+- An old vault: a rule with no `compared` line is followed from its next change on (a Changelog
+  line dated 2026-12-25 or later), so the first `bigin status` does not list every rule.
+- **Measured on that vault, with the three rules put back as they were.** From the new rule, the
+  rule about the warning is 7th of 1,891 candidates: in the default list of 12. The rule about one
+  booking per offer is about 30th to 40th by words alone, whichever way the words are weighed: it
+  shares only common words with the new rule. It is reached the other way: the use case that
+  applies the new rule has the old "Book a marketplace quotation" use case as its closest one, and
+  that use case lists the old rule. So for a rule the command also lists the three closest use
+  cases to each use case of its own feature that applies it, and the skills say to read their steps
+  and their `## Rules` table.
+- **Limits.** The list is candidates by shared words: a rule that speaks of the same thing in
+  other words is missed, and the reader still has to see the contradiction. A rule that no use
+  case of its feature lists gets no use cases found this way. `--compared` records that an agent
+  said it read the list, not that it did. Use cases are not followed: only a rule gets the
+  `compare` line. The date above is fixed in the script.
+- **Not tested end to end.** The command has tests and was run on a copy of that vault. The draft,
+  extract and reviewer steps were not run with it.
 
 ## Left out on purpose
 
