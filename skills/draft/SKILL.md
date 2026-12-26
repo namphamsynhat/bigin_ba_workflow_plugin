@@ -10,8 +10,10 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
 
 ## Steps
 
-1. **Find the work.** `bigin status $ARGUMENTS` lists two things: `draft` (signals with status `new`,
-   by feature) and `apply` (files with an answer not written into the text yet).
+1. **Find the work.** `bigin status $ARGUMENTS` lists three things: `draft` (signals with status `new`,
+   by feature), `apply` (files with an answer not written into the text yet) and `compare` (rules
+   added or changed and not read yet against the same subject in other features: do step 7's
+   "look outside the feature" for each).
    Work one feature at a time. `bigin trace <feature>` lists its signal rows. Read the feature page
    and its existing use cases and rules first.
    **Read the domain** (rules section 9): the brief `01-requirements/DOMAIN.md`, and the domain pages
@@ -73,6 +75,14 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
 7. **Check the set.** For the feature's use cases together, look for: a goal a signal names but no use
    case covers, a step with no failure path, a rule no step applies. Sort each as rules section 5
    says; one that must be asked goes on the feature page.
+   **Then look outside the feature** (rules section 3, "One subject, one answer"). The checks above
+   see one feature; a rule in another feature may say something else on the same thing. For each
+   rule you added or changed, and each use case whose steps now do something different, run
+   `bigin near <id>`. Read every rule it lists against yours, and for each use case it marks as
+   doing much the same job, read its steps and its `## Rules` table. A different answer on how many,
+   who, when or in what order is settled as that section says: change the older file when the newer
+   source clearly decides it, otherwise one `(must)` question that quotes both. Never leave two
+   rules that disagree and say nothing. Then `bigin near BR-### --compared` for each rule.
    **Then read it as an expert from the field.** Put each question under `What an expert checks` in
    the brief to each use case, and read the feature page's `What the field expects`. Where the text
    has no answer, it is a gap: sort it as rules section 5 says, with the domain fact in `why:`.
@@ -82,10 +92,13 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    warning names the file that keeps the question; close the other copy with `A: see <id> (applied)`.
    Run `bigin questions --alike --feature <slug>` and merge the pairs that ask for the same decision.
    If `bigin status <slug>` has a `trim` line, bring the feature back under 5 as rules section 5 says.
-8. **Get a second reading.** Give each new or changed use case to the `spec-reviewer` agent. Fix what it
-   finds, or sort the finding as rules section 5 says. Cannot start the agent → rules section 8.
+8. **Get a second reading.** Give each new or changed use case to the `spec-reviewer` agent, and
+   name the rules you added or changed with it. A rule changed with no use case goes to the agent
+   by itself. Do not name the rules you think it may contradict: the agent looks for them itself.
+   Fix what it finds, or sort the finding as rules section 5 says. Cannot start the agent → rules section 8.
 9. **Report** briefly. Do not paste file content: the person reviews with the card.
-   Report: files created and changed, open questions by owner, proposals to confirm, the number
+   Report: files created and changed, each file of another feature you changed because a rule of
+   this one said something different, open questions by owner, proposals to confirm, the number
    of assumptions, what was parked, and what is ready for a person to review. The next step is the person's: `/bigin-ba:answer` for the questions, then `/bigin-ba:approve <feature>`, which reviews the whole feature in one session.
 
 ## Rules

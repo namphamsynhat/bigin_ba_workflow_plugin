@@ -37,6 +37,10 @@ Find in the code where the text in production is built. Then:
 - **To test again.** List the built use cases and screens that share code or data with the change
   and are not changed themselves. They are in no size: a person prices the regression test.
 - Live data that must be moved or filled in for the change is a row in `Work no use case names`.
+- **Work shared by several changes.** When one rule or one entity field changes more than one use
+  case, or more than one step of a use case, find where the code does that work. Write for each:
+  one place, with its `file:line`, or each has its own, with theirs. The estimate prices a cause
+  with one place once, so never write "one place" without the line that shows it.
 
 **Score the change, not the use case:** the same seven drivers, on what the change touches and
 nothing else. The use case as a whole was scored when it was built.

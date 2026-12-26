@@ -48,6 +48,9 @@ source at all. For those steps only, show the step rows from the file.
   client's words. Say so, with the fact's trust (`checked`, `reported` or `memory`).
 - If a review of this id (`type: client-review`) exists in `04-clients/reviews/`, show its verdict
   and blockers.
+- If the card warns that a rule "was not read against the rules on the same subject", say so: a
+  rule in another feature may say something different. Offer to run `bigin near <id>` and show
+  what it lists before they decide.
 - For a Jira-sourced use case: if `jira_ready_statuses` is set and the ticket is not in one of them,
   say so.
 

@@ -5,6 +5,7 @@ title: {{title}}
 status: draft
 version: 1
 approved_version:
+compared:
 feature: {{feature}}
 sources: []
 updated: {{date}}

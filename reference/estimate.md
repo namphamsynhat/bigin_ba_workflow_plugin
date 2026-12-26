@@ -47,9 +47,11 @@ be understood first, and the whole use case is tested again, not only the part t
 - A project with 5 or more finished changes of its own (`bigin size UC-### --actual <hours>` on a
   change) uses its own rate and no longer reads this one.
 
-`hours_per_change` is the hours every change costs whatever its size: reading the code, the
-regression test, the release. One value, or a low and a high one. Empty → nothing is added. Without
-it a small change is priced too low: a change of 1 CFP is never one hour of work.
+`hours_per_change` is the hours every changed use case costs whatever the size of its change:
+reading its code and testing it again. One value, or a low and a high one. Empty → nothing is added.
+Without it a small change is priced too low: a change of 1 CFP is never one hour of work. A request
+that changes three use cases gets it three times, so keep out of it what a request costs once, such
+as the release: a person adds that.
 
 `small_change_weight` is what a small change to one data movement counts, next to 1 for a full one.
 By the COSMIC rule a changed movement is 1 CFP whether one field changes or all of it, so a change
@@ -61,9 +63,10 @@ the `Priced as` size, where each small changed movement weighs this much.
 - Empty → 1: a small change is priced like any other.
 - `0.5` is a first guess. Correct it from your own finished changes.
 
-One request can change several use cases through the same rule or the same field. When one place in
-the code does that work, it is priced once: in the first use case, and `Counted elsewhere` in the
-others. Every use case still gets `hours_per_change`, because each is tested again.
+One request can change several use cases, or several steps of one, through the same rule or the same
+field. When one place in the code does that work, it is priced once: in the first row, and `Counted
+elsewhere` in the others. A change counted before version 2.9.0 has no marks: it is priced in full
+and `bigin size` lists it as not marked until it is counted again. Every use case still gets `hours_per_change`, because each is tested again.
 
 The rate covers what a use case describes. Set-up, deployment, data migration and project management
 are outside it.

@@ -2,6 +2,7 @@
 name: size-counter
 description: Counts the functional size of one use case in COSMIC function points - its functional processes and data movements, each tied to a step - from the text alone, approved or draft. Given the text that runs in production as well, it counts the change - the data movements added, changed and removed. Use for the measure step of estimate, one agent per use case, so every use case is counted the same way by a reader with a fresh context.
 tools: Read, Grep, Glob
+model: sonnet
 ---
 
 You measure one use case. You do not edit files, and you do not estimate hours.

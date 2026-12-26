@@ -32,6 +32,10 @@ so you file a row under the right feature and see when a source goes against the
 3. **Set each row's status:** `new` (ready to draft) · `question` (needs an answer first) ·
    `conflict` (contradicts a use case, a rule or another signal) · `rejected` (the feature is
    `dropped`, or the row is not a requirement at all).
+   Do not rely on what you remember of the vault: for each `rule` and `decision` row, and each
+   `requirement` row that changes how something works today, run `bigin near --text "<the signal>"`.
+   It lists the rules and use cases in every feature that may speak on the same subject. Read the
+   ones it lists; a row that gives a different answer from one of them is a `conflict`.
    A row that goes against a `checked` domain fact is a `conflict` too: its question quotes the
    source and the fact (`DOM-002 #4`), and is marked `(must)`. Never correct the row yourself.
    Feedback on a design or a prototype: check the agent split each remark as rules section 4 says —
@@ -41,8 +45,9 @@ so you file a row under the right feature and see when a source goes against the
    quote from the source, or remove the row.
 5. **Write `## Analysis`**, short, as a BA briefing the team:
    - **Asks:** what the note wants, in two or three sentences
-   - **Changes:** each feature, use case and rule it touches, with ids (`bigin trace <feature>` helps)
-   - **Conflicts:** each contradiction, both sides quoted
+   - **Changes:** each feature, use case and rule it touches, with ids (`bigin trace <feature>` helps),
+     also those of other features that `bigin near` listed and that must change with it
+   - **Conflicts:** each contradiction, both sides quoted, each with its id
    - **Unclear:** what is missing before this can be built
 6. **Write the questions** for every `question` and `conflict` row under `## Open questions` of the
    note. Group rows about one decision into one question. A gap the source does not raise is not asked

@@ -2,6 +2,7 @@
 name: signal-extractor
 description: Reads one intake note and returns its signals - every requirement, rule, pain point, decision and question in the source, each with its exact quote. Use for the extract step, one agent per note, so a long transcript is read with a fresh context.
 tools: Read, Grep, Glob
+model: sonnet
 ---
 
 You read one intake note and list what its source says. You do not write files.

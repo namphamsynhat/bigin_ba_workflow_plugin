@@ -113,6 +113,30 @@ A person moves a feature to `active` or `built`, and a story to `done`. The skil
 - A version that was put back is the same text as the version it restores: what was built from
   `UC-003@3` is not stale when `UC-003` is `restored: v3 as v6`.
 
+### One subject, one answer
+
+Two rules may speak on the same thing from two features: one says a booking is created per offer,
+a newer one says per service. Each is true to its own source, and a developer who reads one builds
+the wrong thing. Nothing in a file shows this, so it is looked for every time a rule is added or changed.
+
+- `bigin near <BR-### or UC-###>` lists the rules and use cases, **in every feature**, that may speak
+  on the same subject: the closest by the words they share, and the use cases in other features
+  that do much the same job as the ones that apply the rule. `bigin near --text "<a sentence>"`
+  does the same for a signal not drafted yet. They are candidates: the script cannot judge meaning.
+- Read each one against the text: how many, who, when, in what order, under which condition. For a
+  use case in another feature, read its steps and its `## Rules` table, not only its title.
+- **It says the same, or it is about something else** → nothing to do.
+- **It says something different, and the newer source clearly decides it** → change the older file
+  in place (rule 6), with that source. If it is `approved`, it goes back to `draft`.
+- **It says something different, and no source says which one holds** → two sources contradict:
+  one `(must)` question that quotes both, on the feature page of the rule you are writing, with
+  `(ref: BR-786, BR-3954)`. Change neither text.
+- **Both hold, each in its own case** → say so in both: each names the other and its condition
+  ("for an offer that covers both services: BR-3954").
+- Then `bigin near BR-### --compared` records that this version of the rule was read this way.
+  `bigin status` lists under `compare` every rule added or changed and not read yet, and
+  `bigin check` and `bigin approve` warn about it. Never record it before you have read the list.
+
 A design, epic or story is **stale** when a use case in its `built_from` has a newer version.
 A file is also stale when it names an older version of a library document (`REF-003@1`).
 `bigin status` lists stale files. Refresh them; do not ignore them.
@@ -320,13 +344,16 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin card <id or feature>` | the review card: summary, changes, questions, assumptions — only what a person must read |
 | `bigin tools` | the tools that turn a PDF or Word file into text, and how to install the missing ones |
 | `bigin trace <id or feature>` | what it uses and what uses it |
+| `bigin near <BR-### or UC-###> [-n count] [--all]` | the rules and use cases in every feature that may speak on the same subject, the closest first: read them before a new or changed rule stands (section 3) |
+| `bigin near --text "<a sentence>"` | the same for a sentence, such as a signal not drafted yet |
+| `bigin near BR-### --compared` | records that this version of the rule was read against what the command lists |
 | `bigin pack <feature> [--to <folder>]` | writes the build pack of the feature's approved use cases |
 | `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |
 | `bigin size UC-### [--cfp n] [--complexity level] [--actual hours] [--by who]` | records the measured size, how hard the use case is to build in the code (`low`, `medium`, `high`, `very-high`), or the hours it really took |
-| `bigin size UC-### --added n --changed n --removed n` | for a change to a built use case: the data movements the change adds, changes and removes. `--complexity`, `--actual` and `--by` then record the change, not the whole use case. `--small n` says how many changed movements are small, `--elsewhere n` how many movements are counted in another use case of the same request: both lower the size the hours are taken from, not the count. For a use case not built yet and counted before: what the edit since that count adds, changes and removes, for the estimate history |
+| `bigin size UC-### --added n --changed n --removed n` | for a change to a built use case: the data movements the change adds, changes and removes. `--complexity`, `--actual` and `--by` then record the change, not the whole use case. `--small n` says how many changed movements are small, `--elsewhere n` how many movements are the same work as one counted already, in another process or use case: both lower the size the hours are taken from, not the count. For a use case not built yet and counted before: what the edit since that count adds, changes and removes, for the estimate history |
 | `bigin built <UC-### or feature> [--version n]` | records which version runs in production, on a person's word. A newer version is then sized as a change |
 | `bigin restore <id> --why "<reason, source>" [--to n]` | takes a change out: puts back the approved text as a new version, keeps the text taken out, and closes the change in the estimate sheet |
-| `bigin check [id or file]` | checks ids, links, statuses, and each library file against its hash; refreshes `INDEX.md` |
+| `bigin check [id or file]` | checks ids, links, statuses, and each library file against its hash; refreshes `INDEX.md`. It does not read meaning: `ok` never says that two rules agree. For that: `bigin near` |
 | `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
 
 A hook runs the check after every write to the vault. If it reports an error, fix the file at once.

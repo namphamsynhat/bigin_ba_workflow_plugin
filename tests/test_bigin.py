@@ -768,12 +768,89 @@ class VaultCase(unittest.TestCase):
         text = self.run_ok("size", "slot-booking", "--sheet")
         self.assertIn("| UC-001 from v1 | draft v2 | 1 | 3 | 2 | 0 | 1 | 4 | 2 | v2 |", text)
         self.assertIn("4 CFP changed, priced as 2", text)
+        self.assertNotIn("not marked", text)
         self.run_ok("size", "UC-001", "--elsewhere", "4", "--small", "0")  # all of it is built in another use case
         self.assertEqual(self.size("slot-booking")["changes"][0]["hours"], [2, 2, 2])  # still tested and released
         old = "| UC-001 from v1 | draft v2 | 2 | 1 | 0 | 3 | v2 | high v2 | 9 (9 to 9) |  |  |  |"  # a sheet of 2.8.0
         self.sheet.write_text(re.sub(r"^\| UC-001 from v1 .*$", old, self.sheet.read_text(), flags=re.M))
         change = self.size("slot-booking")["changes"][0]
         self.assertEqual((change["cfp"], change["level"], change["small"]), (3, "high", ""))
+        self.assertIn("not marked, so priced in full: UC-001", self.run_ok("size", "slot-booking"))  # count it again
+        self.run_ok("size", "UC-001", "--changed", "3", "--small", "1", "--elsewhere", "0")
+        self.run_ok("size", "UC-001", "--added", "1", "--changed", "2", "--removed", "0")  # a new count without its marks
+        change = self.size("slot-booking")["changes"][0]
+        self.assertEqual((change["small"], change["unmarked"]), ("", True))
+        self.assertIn("does not add up", self.run_cmd("size", "UC-001", "--cfp", "12", "--added", "1", "--removed", "0").stderr)
+        self.assertEqual(self.run_cmd("size", "UC-001", "--cfp", "10", "--added", "1", "--removed", "0").stderr, "")
+
+    def two_features(self):
+        """A rule in one feature, and a newer rule in another feature that says something else on the same thing."""
+        self.new("feature", "Mover Selection")
+        self.new("feature", "Separate Bookings")
+        self.new("int", "Kickoff")
+        old = self.new("br", "Booking a quotation creates one booking per selected offer", "--feature", "mover-selection")
+        self.edit(old, "## Why", "If a consumer books a quotation, then the system must create one new booking "
+                                 "for each selected offer.\n\n## Why")
+        other = self.new("br", "A mover profile shows its licence number", "--feature", "mover-selection")
+        self.edit(other, "## Why", "If a mover has a licence, then the system must show its number on the profile.\n\n## Why")
+        new = self.new("br", "Household goods and vehicle shipping never share one booking", "--feature", "separate-bookings")
+        self.edit(new, "## Why", "If a consumer books household goods and vehicle shipping, then the system must "
+                                 "create two bookings, one per service.\n\n## Why")
+        return old, other, new
+
+    def test_near_finds_the_rule_on_the_same_subject_in_another_feature(self):
+        self.two_features()
+        out = self.run_ok("near", "BR-003")
+        rules = [l.split()[0] for l in out.split("Use cases that")[0].splitlines() if l.startswith("  BR-")]
+        self.assertEqual(rules[0], "BR-001", out)  # the closest, though it belongs to another feature
+        self.assertIn("mover-selection", out)
+        self.assertIn("booking create", out)  # why: both say what creates a booking
+        self.assertNotIn("BR-003  draft", out)  # never itself
+        self.assertIn("BR-001", self.run_ok("near", "--text", "the system creates one booking per service"))
+        self.assertEqual(self.run_cmd("near").returncode, 2)
+        self.assertEqual(self.run_cmd("near", "INT-001").returncode, 1)
+
+    def test_near_reaches_a_rule_through_the_use_case_that_does_the_same_job(self):
+        self.two_features()
+        steps = "| S1 | picks a mover for household goods and vehicle shipping and books the quotation | {} | INT-001 #1 |"
+        old = self.new("uc", "Book a marketplace quotation", "--feature", "mover-selection")
+        self.edit(old, "| S1 | | | |", steps.format("creates the booking and confirms it to the consumer"))
+        self.edit(old, "rules: []", "rules: [BR-001, BR-002]")
+        new = self.new("uc", "Book both services as two bookings", "--feature", "separate-bookings")
+        self.edit(new, "| S1 | | | |", steps.format("creates the bookings and confirms them to the consumer"))
+        self.edit(new, "rules: []", "rules: [BR-003]")
+        out = self.run_ok("near", "BR-003", "-n", "0")  # no room in the list of the closest: the use case still shows
+        self.assertIn("UC-001", out)
+        self.assertIn("does much the same as UC-002, which applies it: read its steps and its Rules table", out)
+        self.assertIn("applied with it in UC-001", self.run_ok("near", "UC-001", "--all"))
+
+    def test_a_new_or_changed_rule_waits_until_it_is_compared(self):
+        old, _, new = self.two_features()
+        def waiting():  # the lines under `compare` in bigin status
+            found = re.search(r"^compare — .*\n((?:  .*\n)*)", self.run_ok("status"), re.M)
+            return found.group(1) if found else ""
+
+        line = "separate-bookings: 1 — BR-003"
+        self.assertIn(line, waiting())
+        self.assertIn("BR-003 --compared", self.run_ok("near", "BR-003"))
+        self.assertIn("was not read against the rules on the same subject", self.run_ok("check", "BR-003"))
+        self.assertEqual(self.run_cmd("near", "UC-009", "--compared").returncode, 1)
+        self.run_ok("near", "BR-003", "--compared")
+        self.assertIn("compared: 1", new.read_text())
+        self.assertNotIn(line, waiting())
+        self.assertNotIn("not read against", self.run_ok("check", "BR-003"))
+        self.assertNotIn("--compared", self.run_ok("near", "BR-003"))
+        self.edit(new, "\nversion: 1", "\nversion: 2")  # the rule changes: it is read again
+        self.assertIn(line, waiting())
+        self.edit(new, "sources: []", "sources: [INT-001]")
+        self.assertIn("was not read against", self.run_ok("approve", "BR-003", "--by", "An"))  # a warning, not a stop
+        # a rule from before the plugin kept this is followed from its next change on, not before
+        text = re.sub(r"^compared:.*\n", "", old.read_text(), flags=re.M)
+        old.write_text(re.sub(r"- v1 \([\d-]+\)", "- v1 (2026-11-27)", text))
+        self.assertNotIn("BR-001", waiting())
+        self.edit(old, "\nversion: 1", "\nversion: 2")
+        old.write_text(old.read_text() + "- v2 (2026-12-26) — one booking per service for an offer that covers both\n")
+        self.assertIn("BR-001", waiting())
 
     def test_a_change_the_client_turns_down_is_taken_out(self):
         self.built_vault()
