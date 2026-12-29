@@ -37,6 +37,26 @@ Find in the code where the text in production is built. Then:
 - **To test again.** List the built use cases and screens that share code or data with the change
   and are not changed themselves. They are in no size: a person prices the regression test.
 - Live data that must be moved or filled in for the change is a row in `Work no use case names`.
+- **Already in the code.** A new flow in the text is not always new work. For each step the change
+  adds or words again, find the live function and give one of three answers, with its `file:line`:
+
+  | Answer | When | The estimate |
+  |---|---|---|
+  | `not there` | no function does this step | prices the row |
+  | `there, must change` | a function does it, and one of the four checks below fails | prices the row |
+  | `there, works as it is` | a function does it, and all four checks pass | prices it at nothing |
+
+  That a function exists is not enough. Read it through with the new data in mind:
+  1. **What it takes:** the id it is given (a move's, a booking's) still names the right thing.
+  2. **What it assumes:** no "one per" in the code or the tables - a `first()`, a unique index, a
+     field that holds one value - that the new data breaks.
+  3. **What it writes and shows:** every record the new data adds is handled, and the screen,
+     message or export after it is still right.
+  4. **Who else calls it:** the other callers get the same result as before.
+
+  A check you could not read to the end → `there, must change`, and the doubt goes to
+  `Risks and unknowns`. You read the code and never run it, so each step that works as it is
+  also puts its use case under `To test again`.
 - **Work shared by several changes.** When one rule or one entity field changes more than one use
   case, or more than one step of a use case, find where the code does that work. Write for each:
   one place, with its `file:line`, or each has its own, with theirs. The estimate prices a cause

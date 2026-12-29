@@ -41,6 +41,10 @@ C4Container
 **To test again:** <the built use cases and screens that share code or data with the change and are
 not changed, each with the path they share> | none
 
+**Already in the code:** <each step the change adds or words again: `S4 — not there` · `S4 — there,
+must change: file:line, the check that fails` · `S4 — there, works as it is: file:line`> | none.
+The estimate prices at nothing only the steps that work as they are.
+
 **Work shared by several changes:** <for each cause that changes more than one use case - a rule,
 an entity field: `BR-### — one place, file:line` or `BR-### — each use case has its own code:
 file:line, file:line`> | none. The estimate prices a cause with one place once.

@@ -2065,7 +2065,8 @@ def size_lines(size):
                 "_A use case that runs in production is not built again. Only its change is sized: the data movements",
                 "added, changed and removed. The CFP column above is the size of the whole use case after the change.",
                 "`Of which small` are changed movements where one thing changes. `Counted elsewhere` are movements whose work",
-                "is counted once in another row: another process, or another use case of the same request. `Priced as` is",
+                "is counted once in another row - another process, or another use case of the same request - or that the",
+                "code already does. `Priced as` is",
                 "the size the hours are taken from._", "",
                 "| Change | Status | Added | Changed | Of which small | Removed | Counted elsewhere | Change CFP | Priced as "
                 "| Counted at | Complexity | Hours | Actual hours | Built by | Outcome |",
@@ -2701,7 +2702,7 @@ def main():
     s.add_argument("--changed", help="the data movements a change changes")
     s.add_argument("--removed", help="the data movements a change removes")
     s.add_argument("--small", help="a change to a built use case: how many of its changed movements are small, one thing changes")
-    s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are the same work as one counted already, in another process or use case")
+    s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are the same work as one counted already, in another process or use case, or work the code already does")
     s.add_argument("--actual", help="record the hours one use case, or the change to it, really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
     s.add_argument("--json", action="store_true")

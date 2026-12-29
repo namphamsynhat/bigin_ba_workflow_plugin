@@ -1,8 +1,11 @@
 # Worked examples of the count
 
-The `size-counter` agent reads these before every count. Example 6 is also for the estimate skill:
-it prices one change request that changes three use cases. They show the right size and the common
-ways a count grows too big. Add your own below: a real use case, the count a person agreed, and
+The `size-counter` agent reads these before every count. They show the right size and the common
+ways a count grows too big. Examples 6 and 7 go further than the agent does. Example 6 is also for
+the estimate skill: it prices one change request that changes three use cases. Example 7 is for
+the solution and estimate skills, which read the code: the design decides how many built use cases
+change, and a function that already handles the new data is not changed. The agent counts the
+text it is given, and does not read code. Add your own below: a real use case, the count a person agreed, and
 the mistake it corrects. Keep each example short, and keep the same layout.
 
 ## Example 1 — a simple inquiry: 2 CFP
@@ -158,7 +161,7 @@ UC-006@2 — 4 CFP, 1 functional process · change from v1: 0 added + 2 changed 
 The write in FP2 of UC-003 is `changed`, not small: a field is added and a rule is applied, two
 things. The count of the request is 3 + 1 + 2 = **6 CFP**.
 
-**The estimate skill prices the request**, by `Pricing the changes of one request` in `cosmic.md`.
+**The estimate skill prices the request**, by `pricing.md`, next to this file.
 It looks for rows of different use cases with the same cause, type and object of interest, and
 asks the technical assessment whether one place in the code does the work:
 
@@ -196,6 +199,36 @@ released again: that is what `hours_per_change` pays for.
 **Also wrong:** marking the two message rows as counted elsewhere because the cause is the same.
 The same cause is not enough: one place in the code must do the work, and the assessment says so.
 No code read → count the row in each use case, and say so in the report.
+
+## Example 7 — the design decides the size: 11 CFP, not 72
+
+A move can hold two services in one booking. The client asks: one booking, one service, one mover.
+Cancel, change of date, edit, status and history are live, and each works on a whole **move**.
+
+| | Design A: one move, two bookings | Design B: two moves, one booking each |
+|---|---|---|
+| Cancel, change, status, history | each needs "only one of the two" | work as they are |
+| Change to built use cases | 20 use cases, 72 CFP, priced as 43.5 | 2 use cases, 11 CFP, priced as 8 |
+| Hours at 2 per CFP | 102 | 16 |
+
+**Before you count, ask of each live function: what does it work on?** Read it in the code. Here
+cancel takes the move's id and cancels every booking in it. If the new data can have the shape the
+function already handles, the function does not change: 0 CFP.
+
+| Use case | Type | Object | Data moved | Change | Cause |
+|----------|------|--------|------------|--------|-------|
+| Confirm a booking | W | Move | one per service instead of one | changed, small | BR-001 |
+| Confirm a booking | W | Booking | one per service; both or neither | changed | BR-001 |
+| Cancel a move | W | Booking | cancelled | same | |
+
+**Too big (102 hours):** a flow "the move has two bookings" added to every live use case, then counted.
+**Why it is wrong:** the flows came from a design choice, not from the client. The client asked that
+one service can be cancelled alone; design B gives that with no change to cancel.
+**Also too big (45 hours for confirm):** review and confirm counted as a new use case.
+**Why it is wrong:** they are live. Count the change to them: 9 CFP, priced as 7, 14 hours.
+**Too small (16 hours and nothing else):** the unchanged functions left out of the report.
+**Why it is wrong:** they get data in a new shape. List them under `To test again`, and add a
+`Regression test` row to `Work no use case names`. A person prices it.
 
 ## Typical sizes
 

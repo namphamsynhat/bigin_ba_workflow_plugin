@@ -66,7 +66,12 @@ the `Priced as` size, where each small changed movement weighs this much.
 One request can change several use cases, or several steps of one, through the same rule or the same
 field. When one place in the code does that work, it is priced once: in the first row, and `Counted
 elsewhere` in the others. A change counted before version 2.9.0 has no marks: it is priced in full
-and `bigin size` lists it as not marked until it is counted again. Every use case still gets `hours_per_change`, because each is tested again.
+and `bigin size` lists it as not marked until it is counted again. Every use case still gets
+`hours_per_change`, because each is tested again.
+
+A use case can get a new flow for something the code already does: the function is there and
+handles the new data as it is. The technical assessment names such a step with its line of code,
+and its movements are recorded as `Counted elsewhere` too: counted, and priced at nothing.
 
 The rate covers what a use case describes. Set-up, deployment, data migration and project management
 are outside it.

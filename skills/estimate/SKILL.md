@@ -28,48 +28,47 @@ stands, and the report says what may still change.
    version. Skip a use case with no steps yet, and say so. **Pick what to assess** the same way,
    from the `Complexity` cell. For a change, pick it when its `Change CFP` or `Complexity` cell in
    the changes table is empty or `(stale)`, or the totals list it as `not marked`.
-3. **Assess against the code.** If any use case is picked for it, start the `bigin-ba:solution`
-   skill with the Skill tool, for the whole feature at once. It reads the use cases next to the
-   code at `codebase` of `bigin.md`, writes how each one can be built - what is reused, what
-   changes, what is new - scores each on seven fixed drivers, records the level with
-   `bigin size UC-### --complexity <level>` and writes `## Technical assessment` in the sheet.
-   Cannot start it → read `${CLAUDE_PLUGIN_ROOT}/skills/solution/SKILL.md` and follow it yourself.
-   Start the agents of step 4 first, in the same message when you can, so both run together.
-   Never show a `size-counter` agent the assessment, and do not look at a CFP before you score.
-4. **Measure.** Give each one to a `size-counter` agent, all in one message so they run together.
-   Tell each agent the use case path. It returns the functional processes, their data movements
-   and the total in COSMIC function points (CFP). Cannot start the agent → rules section 8.
-   **For a change**, give the agent two paths: the use case, and the text in production,
-   `08-history/UC-###@<n>.md` (`<n>` is in `changes v<n>`). It returns the new total and the
-   movements added, changed and removed.
-   **For a use case counted before and changed since** (`(stale)` after `Measured at v<n>`, not in
-   production), give two paths the same way: the use case, and the text that was counted,
-   `08-history/UC-###@<n>.md`. The agent returns the new total and what the edit added, changed
-   and removed. No such file → give the use case alone: the history then shows the gap in the
-   total only.
-   The agent counts by `cosmic.md` and the worked examples in `examples.md`, both next to this file.
+3. **Assess and measure, together.** Start both in one message, so they run side by side. Neither
+   sees the other's work: never show an agent the assessment, and do not look at a CFP before the
+   scores are written.
+   - **The code:** if any use case is picked for it, start the `bigin-ba:solution` skill with the
+     Skill tool, for the whole feature at once. It reads the use cases next to the code, records
+     each level and writes `## Technical assessment` in the sheet.
+     Cannot start it → read `${CLAUDE_PLUGIN_ROOT}/skills/solution/SKILL.md` and follow it yourself.
+   - **The size:** one `size-counter` agent per use case picked; tell it the use case path. It
+     counts by `cosmic.md` and `examples.md`, next to this file, and returns the functional
+     processes, their data movements and the total in COSMIC function points (CFP).
+     Cannot start the agent → rules section 8.
+   - **Two paths when there is an earlier text**, `08-history/UC-###@<n>.md`: for a change, the
+     text in production (`<n>` is in `changes v<n>`); for a use case counted before and edited
+     since (`(stale)` after `Measured at v<n>`), the text that was counted. The agent then also
+     returns the movements added, changed and removed. No such file → the use case alone: the
+     history then shows the gap in the total only.
+4. **Check the changes against the code.** Read `pricing.md`, next to this file, and follow it. The
+   agent counted what the text says; the assessment says what the code needs. A flow written into
+   a live use case is not work when the function already does it, the same work in two use cases
+   is priced once, and a design that changes fewer live use cases is shown before any hours.
 5. **Record.** For each result:
    - `bigin size UC-### --cfp <total>` writes the size and the version it was measured at.
-   - For a change, first follow `Pricing the changes of one request` in `cosmic.md`, then:
-     `bigin size UC-### --cfp <new total> --added <a> --changed <c> --removed <r> --small <s>
-     --elsewhere <e>`. Both sizes are kept: the whole use case after the change, and the change,
-     with the size it is priced as.
-   - For a use case counted again after an edit, the same command. It is still built as a whole,
-     so its hours come from the new total; the three numbers go to `## Estimate history`.
-   - `bigin size` writes `## Estimate history` itself, one line per use case and counted version.
-     Never edit that table, and never remove a line.
+   - For a change: `bigin size UC-### --cfp <new total> --added <a> --changed <c> --removed <r>
+     --small <s> --elsewhere <e>`, with the marks of step 4. Both sizes are kept: the whole use
+     case after the change, and the change, with the size it is priced as.
+   - For a use case counted again after an edit, the same command without the marks. It is still
+     built as a whole, so its hours come from the new total; the three numbers go to
+     `## Estimate history`, which `bigin size` writes itself. Never edit that table.
    - Put the agent's table in the sheet under `## Measurements`, as a block headed
      `### UC-###@<version> — <total> CFP`. Replace an older block of the same use case.
-   - The level and `## Technical assessment` are already written by the solution skill. Check that
-     every assessed use case has its `Complexity` cell.
+   - Check that every assessed use case has its `Complexity` cell: the solution skill wrote it.
 6. **Report.** Run `bigin size <feature>` again and show its table and totals as they are:
    - the approved part and the not-approved part, each with its own total, never added together
    - for each draft, what may still change: its open questions, proposals and assumptions
    - the hours, only if `bigin size` printed them, with the range and where the rate comes from
    - the changes to built use cases apart from new work, never added to it: what each adds, changes
-     and removes, how many of those are small or counted in another use case and what the change
-     is priced as, its hours, and where the rate for changes comes from. When it is the rate of new
-     work, say that the number is likely too low
+     and removes, how many of those are small, already in the code or counted in another use case,
+     what the change is priced as, its hours, and where the rate for changes comes from. When it is
+     the rate of new work, say that the number is likely too low
+   - when the assessment recommends a design that changes fewer live use cases than the one
+     written: both, first, and the hours named "as written", not as the estimate
    - for each change, the built use cases to test again, from the technical assessment: they are in
      no size. And how to take the change out if the client says no: `/bigin-ba:draft` runs `bigin restore`
    - for each use case counted again: the gap, from `## Estimate history` - the count before and
@@ -92,11 +91,9 @@ the hours are those of the change: they close its row and teach the rate for cha
 ## Rules
 
 - **Never give hours from your own judgement.** Hours are size, times the factor of the complexity
-  level, times a rate. `bigin size` does the sum. The level comes from the scored drivers of
-  the solution skill, the factor from `complexity_factors` in the plugin's `reference/estimate.md`,
-  and the rate from this vault's finished use cases (5 or more), or from `hours_per_cfp` in the
-  same file, which the team sets once for every project from its own earlier work. No rate →
-  report size and complexity only, and say what is missing.
+  level, times a rate, and `bigin size` does the sum. The level comes from the solution skill; the
+  factor and the rate from the plugin's `reference/estimate.md`, or the rate from this vault's own
+  finished use cases (5 or more). No rate → report size and complexity only, and say what is missing.
 - **Never use a rate from a book or from another company.** They do not transfer.
 - **A range, never one number.** Report low, likely and high as `bigin size` prints them.
 - **A draft's number is not a commitment.** Say "not agreed yet" next to it, every time. A use case
@@ -106,8 +103,9 @@ the hours are those of the change: they close its row and teach the rate for cha
 - **Size covers what the use case says.** Set-up, deployment, data migration and project management
   are not in it. Say so once in the report. What the code shows is needed besides - a migration, a
   refactor that must come first - is listed under `Work no use case names`, and a person prices it.
-- **A small change is not a full point, and shared work is priced once.** The count is never
-  lowered; the hours come from `Priced as`. Never mark a row small or counted elsewhere to reach a number.
+- **A small change is not a full point, shared work is priced once, and what the code already
+  does is not priced.** The count is never lowered; the hours come from `Priced as`. Never mark a
+  row to reach a number: each mark names the line of code or the row that earns it.
 - **A change is priced as a change.** Never size a live use case again as a whole, and never put a
   change into the total of new work. A change that changes no data movement (a heading, a value in
   a list) has size 0: list it under `Work no use case names`, and a person prices it.

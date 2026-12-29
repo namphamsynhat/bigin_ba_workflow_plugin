@@ -15,8 +15,7 @@ needs a new integration and a change to live data. This skill reads both sides -
 and the code - and says which is which, with evidence. It works as a senior solution architect
 would: first understand what is there, then say the simplest way to add what is asked.
 
-It is done once per feature and written to the feature's sheet, `06-estimates/<feature>.md`, under
-`## Technical assessment`. It never writes hours.
+Done once per feature, written to `06-estimates/<feature>.md` under `## Technical assessment`. No hours.
 
 ## Steps
 
@@ -43,23 +42,20 @@ read-only: never write there, never run its scripts, its tests or its installs.
 First the whole, briefly:
 
 - the top folders, and what each is for
-- the stack: languages, frameworks, database, from the dependency files (`package.json`,
-  `pyproject.toml`, `pom.xml`, `go.mod`, `*.csproj` and the like)
+- the stack: languages, frameworks, database, from the dependency files (`package.json`, `pom.xml` …)
 - how it runs: `Dockerfile`, compose files, infrastructure and pipeline folders
 - the containers: each app, service, job runner and data store, and how they talk
 - the patterns the code already follows: how a screen, an endpoint, a job and a table are added today
 
 Then, for each use case, follow its steps through the code:
 
-- the closest thing that already exists (a screen, an endpoint, a job, a module) and how much of
-  the use case it covers
+- the closest thing that exists (a screen, an endpoint, a job, a module) and how much it covers
 - every container and layer a change must touch, from the screen to the stored data
 - the tables or collections it reads and writes, and whether their shape must change
 - every other system it talks to, and whether a client for that system is already in the code
 - the tests that cover the code it touches
 
-A big codebase: give the first reading to an `Explore` agent, and read yourself only the files a
-score depends on.
+A big codebase: give the first reading to an `Explore` agent, and read only the files a score needs.
 
 `codebase` is empty, or the path does not exist → no code is read. Work from the requirements and
 what `bigin.md` says is already decided, score by the "no code" column, and begin the section with
@@ -77,6 +73,10 @@ would do it. Each line names where the work lands - a path that exists, or `new:
   `Work no use case names`.
 - Where there are two real ways and the choice changes the work, do not pick: write both under
   `Decisions to make first`, say which you recommend and why, and write the approach for that one.
+- **Reuse before change.** When a request seems to change many live use cases in the same way, first
+  find what their code works on (a move, a booking, an order). If another shape of the data lets them
+  work unchanged, write both designs under `Decisions to make first`, with the number of live use
+  cases each one changes, and recommend the one that changes fewer.
 - Never add a behaviour the use case does not ask for.
 
 ## 3. Score each use case
