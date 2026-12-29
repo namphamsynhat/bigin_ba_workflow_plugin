@@ -20,10 +20,10 @@ stands, and the report says what may still change.
    steps, flows, rules, and the questions, proposals and assumptions still open - and writes
    `06-estimates/<feature>.md`. It never changes a use case.
    **What runs in production is not work to do.** A row marked `built` is left out of the hours. A
-   row marked `changes v<n>` is a change request on a live use case: only the change is sized, in
-   the table `Changes to built use cases`. If the person says a use case is live and its row shows
-   neither mark, run `bigin built <UC-### or feature>` on their word, then count again. Never
-   decide yourself that something is live.
+   change request is sized as its change only, in `Changes to built use cases`: one row per request
+   and use case, `CR-012 · UC-006 from v2`; with no request before it, a change written in place.
+   A person says a use case is live and its row shows no mark → `bigin built <UC-### or feature>`
+   on their word, then count again. Never decide yourself that something is live.
 2. **Pick what to measure:** each use case with an empty `CFP` cell, or with `(stale)` after its
    version. Skip a use case with no steps yet, and say so. **Pick what to assess** the same way,
    from the `Complexity` cell. For a change, pick it when its `Change CFP` or `Complexity` cell in
@@ -39,11 +39,11 @@ stands, and the report says what may still change.
      counts by `cosmic.md` and `examples.md`, next to this file, and returns the functional
      processes, their data movements and the total in COSMIC function points (CFP).
      Cannot start the agent → rules section 8.
-   - **Two paths when there is an earlier text**, `08-history/UC-###@<n>.md`: for a change, the
-     text in production (`<n>` is in `changes v<n>`); for a use case counted before and edited
-     since (`(stale)` after `Measured at v<n>`), the text that was counted. The agent then also
-     returns the movements added, changed and removed. No such file → the use case alone: the
-     history then shows the gap in the total only.
+   - **Two paths when there is an earlier text.** For a request: the agreed text
+     `09-changes/CR-012/base/UC-006.md`, and the proposed text `09-changes/CR-012/UC-006.md` as the
+     use case to count. For a change in place: `08-history/UC-###@<n>.md` (`<n>` is in `changes
+     v<n>`). For a use case counted before and edited since: the text that was counted. The agent
+     then also returns the movements added, changed and removed. No such file → the use case alone.
 4. **Check the changes against the code.** Read `pricing.md`, next to this file, and follow it. The
    agent counted what the text says; the assessment says what the code needs. A flow written into
    a live use case is not work when the function already does it, the same work in two use cases
@@ -51,8 +51,8 @@ stands, and the report says what may still change.
 5. **Record.** For each result:
    - `bigin size UC-### --cfp <total>` writes the size and the version it was measured at.
    - For a change: `bigin size UC-### --cfp <new total> --added <a> --changed <c> --removed <r>
-     --small <s> --elsewhere <e>`, with the marks of step 4. Both sizes are kept: the whole use
-     case after the change, and the change, with the size it is priced as.
+     --small <s> --elsewhere <e>`, with the marks of step 4. For a request, add `--request CR-012`
+     to this and to `--complexity`: the row is the request's, counted at its revision.
    - For a use case counted again after an edit, the same command without the marks. It is still
      built as a whole, so its hours come from the new total; the three numbers go to
      `## Estimate history`, which `bigin size` writes itself. Never edit that table.
@@ -67,10 +67,12 @@ stands, and the report says what may still change.
      and removes, how many of those are small, already in the code or counted in another use case,
      what the change is priced as, its hours, and where the rate for changes comes from. When it is
      the rate of new work, say that the number is likely too low
+   - for each request, its total over every feature: `bigin change CR-012`, also written under
+     `## Estimate` on its record with the date
    - when the assessment recommends a design that changes fewer live use cases than the one
      written: both, first, and the hours named "as written", not as the estimate
    - for each change, the built use cases to test again, from the technical assessment: they are in
-     no size. And how to take the change out if the client says no: `/bigin-ba:draft` runs `bigin restore`
+     no size
    - for each use case counted again: the gap, from `## Estimate history` - the count before and
      now, the movements added, changed and removed, the hours before and now, and what changed in
      the use case. `bigin size UC-###` shows the history of one use case
@@ -109,8 +111,8 @@ the hours are those of the change: they close its row and teach the rate for cha
 - **A change is priced as a change.** Never size a live use case again as a whole, and never put a
   change into the total of new work. A change that changes no data movement (a heading, a value in
   a list) has size 0: list it under `Work no use case names`, and a person prices it.
-- **The estimate of a change is not its approval.** The use case stays a draft until the client
-  agrees. If they turn it down, the change is taken out and the sheet keeps the row as `taken out`.
+- **The estimate of a change is not its approval.** A request stays `proposed` until the client
+  agrees. If they turn it down, the sheet keeps the row as `taken out`.
 - **Complexity needs evidence.** Every score names a `file:line`, a step or a rule. No `codebase`
   → say that no code was read, next to every level.
 - The sheet is the only file this skill writes. Requirements, designs and stories are read-only

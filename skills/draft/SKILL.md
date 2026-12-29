@@ -55,23 +55,15 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    missing when a proposal can fill it. A question goes in one file only: on the use case when it is
    about that use case, on the feature page with `(ref: UC-003, UC-007)` when it is about several.
 5. **Changing an existing file:** raise `version`, add a Changelog line with the source, and set an
-   `approved` file back to `draft`. A use case with `built_version` runs in production: the change
-   is a change request. Write it in place all the same; `/bigin-ba:estimate` sizes only the change.
-   **The client turned a change down** (a `decision` signal says so): take it out, so the
-   requirement shows what is agreed and live.
-   - The whole change of a file → `bigin restore <id> --why "<what they said>, INT-### #n"`. It puts
-     the approved text back as a new version; the approval stands. Never retype the old text.
-   - Part of the change, or two changes in one file → by hand: a step the change added reads
-     `Dropped — turned down, INT-### #n`, and a step it changed gets its words back from
-     `08-history/<id>@<approved version>.md`. Raise `version`; a person approves it again.
-   - Do the same for every file the change touched: `bigin trace INT-###` of the note that asked
-     for it lists them. A rule or story made only for the change gets `status: removed`. A field
-     added to an entity page is taken off. A design is restored like a use case.
-   - Set the signals of the change to `rejected`. Then run `bigin status <feature>`: what was
-     built on the change is listed under `refresh`.
+   `approved` file back to `draft`.
+   **A signal whose `Lands in` names a change request** (`CR-012`) is never written into an agreed
+   file. Read [changes.md](changes.md) and follow it: the change goes into the proposed text under
+   `09-changes/CR-012/`, and the client's yes or no is handled there too. `bigin status` lists
+   under `changes` each request whose text is not written yet, and under `rebase` each proposed
+   text that fell behind its file.
 6. **Mark the signals** with `bigin signal INT-### <n> [<n> …] --status drafted --lands "UC-003 S2"`. A row
    that went only to a feature page, an entity page or the glossary is `recorded`, and `Lands in`
-   names the page.
+   names the page. A row of a request: `--lands "CR-012 · UC-006 S2"`.
 7. **Check the set.** For the feature's use cases together, look for: a goal a signal names but no use
    case covers, a step with no failure path, a rule no step applies. Sort each as rules section 5
    says; one that must be asked goes on the feature page.
@@ -97,8 +89,8 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
    by itself. Do not name the rules you think it may contradict: the agent looks for them itself.
    Fix what it finds, or sort the finding as rules section 5 says. Cannot start the agent → rules section 8.
 9. **Report** briefly. Do not paste file content: the person reviews with the card.
-   Report: files created and changed, each file of another feature you changed because a rule of
-   this one said something different, open questions by owner, proposals to confirm, the number
+   Report: files created and changed, each change request with the files it proposes to change,
+   each file of another feature you changed because a rule of this one said something different, open questions by owner, proposals to confirm, the number
    of assumptions, what was parked, and what is ready for a person to review. The next step is the person's: `/bigin-ba:answer` for the questions, then `/bigin-ba:approve <feature>`, which reviews the whole feature in one session.
 
 ## Rules
@@ -114,6 +106,6 @@ Write what the signals say into use cases and rules. Read `${CLAUDE_PLUGIN_ROOT}
 - A question on a design that names a use case (`ref: UC-003`) is design feedback: when it is
   answered, apply it to the use case like any other answer.
 - A signal that changes an approved use case in a way the client did not clearly decide becomes a
-  question first, not an edit.
+  question first, not an edit. What the client asks for and has not agreed is a change request.
 - If `codebase` is set in `bigin.md`, check how the system behaves today there before asking an
   `owner: dev` question. Cite `file:line`. Never write to the code.

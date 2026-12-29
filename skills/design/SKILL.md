@@ -24,6 +24,12 @@ steps marked **UX** below.
    Read the library cards whose `features:` name the feature (rules section 10): a form or
    template of the client that a screen replaces or a file the system must produce gives the
    fields, their order and their words. Name it on the screen: `REF-001@1 Defects`.
+   **A change request the client has not agreed** (`bigin change`): do not change the feature's
+   design for it. When a person asks to show the client the change, make a design of its own,
+   `bigin new ux "<the request>" --feature <slug>`, from the proposed text
+   (`09-changes/CR-012/UC-006.md`), with `built_from: [UC-006@CR-012]`. When the request is
+   decided, `bigin status` lists it under `refresh`: set it to `removed`, and when the client
+   agreed, refresh the feature's design from the use case.
 2. **Create or open the design:** `bigin new ux "<Feature name>" --feature <slug>`, or the existing
    `UX-###` file.
 3. **UX — start from the people.** Fill `## Who uses it, and where` as [ux.md](ux.md) part 1 says.

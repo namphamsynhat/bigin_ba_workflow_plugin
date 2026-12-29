@@ -9,6 +9,7 @@ import argparse
 import codecs
 import contextlib
 import datetime
+import difflib
 import hashlib
 import json
 import math
@@ -35,6 +36,7 @@ CLIENTS = "04-clients"
 HANDOFF = "05-handoff"
 LIBRARY = "07-library"  # reference documents: templates, manuals, standards (rules section 10)
 HISTORY = "08-history"  # the text of each approved version, kept by bigin: a change is measured against it and can be taken out
+CHANGES_DIR = "09-changes"  # one record per change request the client has not agreed yet, and its proposed texts
 BRIEF = "DOMAIN.md"  # the domain brief: the one page of domain knowledge every skill reads
 
 # kind -> (id prefix, folder, template)
@@ -47,6 +49,7 @@ KINDS = {
     "ep": ("EP", STORIES, "epic.md"),
     "us": ("US", STORIES, "story.md"),
     "ref": ("REF", LIBRARY, "reference.md"),
+    "cr": ("CR", CHANGES_DIR, "change.md"),
 }
 NAMED = {  # kinds named by slug, not by number
     "feature": (f"{REQ}/features", "feature.md"),
@@ -55,9 +58,9 @@ NAMED = {  # kinds named by slug, not by number
 }
 FOLDERS = [INBOX, f"{INBOX}/files", f"{REQ}/features", f"{REQ}/use-cases",
            f"{REQ}/rules", f"{REQ}/entities", f"{REQ}/domain", DESIGN, f"{DESIGN}/prototypes", STORIES,
-           CLIENTS, f"{CLIENTS}/reviews", LIBRARY, f"{LIBRARY}/files"]
+           CLIENTS, f"{CLIENTS}/reviews", LIBRARY, f"{LIBRARY}/files", CHANGES_DIR]
 
-ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US|DOM|REF)-(\d{3,})\b")
+ID_RE = re.compile(r"\b(INT|UC|BR|UX|EP|US|DOM|REF|CR)-(\d{3,})\b")
 DOM_RE = re.compile(r"\bDOM-\d{3,}\b")
 FACT_REF_RE = re.compile(r"\b(DOM-\d{3,}) #(\d+)")  # one fact of a domain page, as a step or a reason names it
 BACKGROUND_RE = re.compile(r"\b(?:DOM|REF)-\d{3,}\b")  # knowledge a step may name, never its only source
@@ -67,7 +70,7 @@ FILED_RE = re.compile(r"^- v(\d+) · (.+) · sha256 ([0-9a-f]{12})\b", re.M)  # 
 REF_KINDS = {"client", "as-is", "authority"}  # whose document it is, and so how it may be used (rules section 10)
 STORES = {"vault", "outside"}
 TRUST = {"checked", "reported", "memory"}  # how far a domain fact may be relied on (rules section 9)
-BUILT_RE = re.compile(r"^(INT|UC|BR|UX|EP|US)-\d{3,}@\d+$")
+BUILT_RE = re.compile(r"^(INT|UC|BR|UX|EP|US)-\d{3,}@(\d+|CR-\d{3,})$")  # @CR-012: built from the text that request proposes
 Q_RE = re.compile(r"^\s*[-*] \[([ xX])\] Q:\s*(.+)$")
 A_RE = re.compile(r"^\s*A:\s*(.*)$")
 OPTIONS_RE = re.compile(r"^\s+Options:\s*(.*)$")
@@ -97,9 +100,11 @@ STATUS = {
     "design": {"draft", "approved", "removed"},
     "epic": {"draft", "approved", "done", "removed"},
     "story": {"draft", "approved", "done", "removed"},
+    "change": {"proposed", "approved", "built", "rejected", "withdrawn"},
 }
+OPEN_CHANGE = ("proposed", "approved")  # a request still on its way: not decided, or agreed and not built yet
 SIGNAL_STATUS = {"new", "drafted", "recorded", "question", "conflict", "rejected", "withdrawn"}
-LANDS_RE = re.compile(r"\b(UC|BR|UX)-\d{3,}\b")  # where a drafted signal may land
+LANDS_RE = re.compile(r"\b(UC|BR|UX|CR)-\d{3,}\b")  # where a drafted signal may land
 SIGNAL_TYPES = {"requirement", "rule", "as-is", "pain", "decision", "question", "design"}
 OWNERS = {"client", "team", "dev"}
 APPROVABLE = {"use-case", "rule", "design", "epic", "story"}
@@ -375,8 +380,9 @@ SKIPPED = []  # files named like a document that load() could not read as one
 def load(vault):
     docs = []
     SKIPPED.clear()
-    for folder in (INBOX, REQ, DESIGN, STORIES, LIBRARY):
-        for path in sorted((vault / folder).rglob("*.md")):
+    for folder in (INBOX, REQ, DESIGN, STORIES, LIBRARY, CHANGES_DIR):
+        # a request's folder holds proposed texts of files that exist: they are never a second UC-006
+        for path in sorted((vault / folder).glob("*.md") if folder == CHANGES_DIR else (vault / folder).rglob("*.md")):
             if "files" in path.relative_to(vault / folder).parts[:-1]:
                 continue  # raw attachments are not vault documents
             doc = Doc(path, vault)
@@ -703,10 +709,23 @@ def check_doc(doc, ids, features):
             continue
         ref, ver = item.split("@")
         src = ids.get(ref)
+        if not ver.isdigit():
+            asked = ids.get(ver)
+            if not asked:
+                err.append(f"built_from names {ver}, which does not exist")
+            elif asked.status in ("rejected", "withdrawn"):
+                warn.append(f"stale: built from {item}, and the client turned {ver} down")
+            elif asked.status in ("approved", "built"):
+                warn.append(f"stale: built from {item}; {ver} is agreed and in {ref} now: name the version of {ref}")
+            continue
         if src and src.version() > int(ver) and not src.same_text(ver) and not replaced(doc, ids):
             warn.append(f"stale: built from {item}, but {ref} is now version {src.version()}")
         if src and src.status == "removed" and not replaced(doc, ids):
             warn.append(f"stale: built from {ref}, which was removed")
+    if doc.type == "change":
+        err += change_errors(doc, ids)
+    if doc.meta.get("change") and doc.meta["change"] not in ids:
+        err.append(f"change names {doc.meta['change']}, which does not exist")
     if doc.type == "intake":
         source, unquoted = doc.source_text(), []
         for row in doc.signals():
@@ -954,7 +973,26 @@ def waiting(docs, vault=None):
             if src and ver.isdigit() and src.version() > int(ver) and not src.same_text(ver):
                 stale.append(f"build pack {readme.parent.name} holds {item}; {ref} is now version "
                              f"{src.version()} (bigin pack {readme.parent.name})")
+    for d in live:
+        for item in d.meta.get("built_from", []):
+            ref, _, ver = item.partition("@")
+            asked = ids.get(ver)
+            if asked and asked.status != "proposed":
+                stale.append(f"{d.id} was built from {item}; {ver} is {asked.status}"
+                             + ("" if asked.status in ("rejected", "withdrawn") else f" and in {ref} now"))
     steps.append(("refresh — built on an older version", stale))  # of a use case, or of a library document
+    asked, behind = [], []
+    for d in live if vault else []:
+        if d.type != "change" or d.status != "proposed":
+            continue
+        props = proposed_texts(vault, d, ids)
+        late = [k for k, pr in props.items() if pr["behind"]]
+        if late:
+            behind.append(f"{d.id}: {some(late)} changed after the proposal was written (bigin change {d.id} sync)")
+        asked.append(f"{d.id} {d.title}: changes {len(props)} file(s), adds {len(d.meta.get('adds', []))} — "
+                     + change_waits_for(vault, d, ids, props))
+    steps.insert(1, ("changes — requests of the client, not agreed yet (bigin change <id>)", asked))
+    steps.insert(2, ("rebase — proposed texts behind the live text", behind))
     return steps
 
 
@@ -990,6 +1028,13 @@ def render_index(docs, vault=None):
         for d in sorted(cards, key=lambda d: d.id):
             out.append(f"| [{d.id}]({d.rel.replace(' ', '%20')}) | {d.title} | {d.meta.get('kind', '')} "
                        f"| {d.meta.get('revision', '')} | {d.version() or ''} | {', '.join(d.meta.get('features', []))} | {d.status} |")
+    asked = [d for d in docs if d.type == "change"]
+    if asked:
+        out += ["", "## Change requests", "", "| ID | Title | Status | Changes | Adds | Sources |", "|---|---|---|---|---|---|"]
+        for d in sorted(asked, key=lambda d: d.id, reverse=True):
+            out.append(f"| [{d.id}]({d.rel.replace(' ', '%20')}) | {d.title} | {d.status} "
+                       f"| {', '.join(x.split('@')[0] for x in d.meta.get('changes', []))} | {', '.join(d.meta.get('adds', []))} "
+                       f"| {', '.join(d.meta.get('sources', []))} |")
     notes = [d for d in docs if d.type == "intake"]
     out += ["", "## Inbox", "", "| ID | Title | Source | Date | Status | Signals |", "|---|---|---|---|---|---|"]
     for d in sorted(notes, key=lambda d: d.id, reverse=True):
@@ -1114,8 +1159,15 @@ def make_new(vault, args):
         die("the title is empty")
     if args.file and kind not in ("int", "ref"):
         die("--file is for intake notes and library documents: bigin new int|ref \"<Title>\" --file <path>")
-    if kind != "ref" and (args.ref_kind or args.revision or args.source or args.outside):
-        die("--kind, --revision, --from and --outside are for library documents: bigin new ref \"<Title>\"")
+    if kind != "ref" and (args.ref_kind or args.revision or args.outside or (args.source and kind != "cr")):
+        die("--kind, --revision and --outside are for library documents, --from for those and for change requests: "
+            "bigin new ref \"<Title>\"")
+    request = None
+    if args.change:
+        request = by_id(docs).get(args.change)
+        if kind not in ("uc", "br") or not request or request.type != "change" or request.status != "proposed":
+            die("--change names an open change request, for a use case or a rule made for it: "
+                "bigin new uc \"<Title>\" --feature <slug> --change CR-###")
     if args.ref_kind and args.ref_kind not in REF_KINDS:
         die(f"--kind must be one of: {', '.join(sorted(REF_KINDS))}")
     note = need_note(docs, args.source) if args.source else None
@@ -1163,6 +1215,12 @@ def make_new(vault, args):
     elif args.file:
         for line in add_files(vault, path, args.file):
             print(f"{values['id']} {line}")
+    if kind == "cr" and note:
+        path.write_text(set_front(path.read_text(encoding="utf-8"), "sources", [note.id]), encoding="utf-8")
+    if request:  # made for a request: it stays a draft until the client agrees, and is removed if they do not
+        path.write_text(set_front(path.read_text(encoding="utf-8"), "change", request.id), encoding="utf-8")
+        request.path.write_text(set_front(request.path.read_text(encoding="utf-8"), "adds",
+                                          [*request.meta.get("adds", []), values["id"]]), encoding="utf-8")
     write_index(vault, load(vault))
     print(f"{values['id']} {path.relative_to(vault).as_posix()}")
 
@@ -1580,7 +1638,7 @@ def cmd_hook(_args):
     if not vault or vault not in written.parents or written.suffix != ".md" or written.name == INDEX:
         return
     rel = written.relative_to(vault).as_posix()
-    if not rel.startswith((INBOX, REQ, DESIGN, STORIES, LIBRARY)):
+    if not rel.startswith((INBOX, REQ, DESIGN, STORIES, LIBRARY, CHANGES_DIR)):
         return
     docs = load(vault)
     write_index(vault, docs)
@@ -1595,12 +1653,31 @@ def cmd_approve(args):
     vault = need_vault(args)
     docs = load(vault)
     doc = by_id(docs).get(args.id)
+    if doc and doc.type == "change":
+        return change_approve(vault, docs, doc, args.by)
     if not doc or doc.type not in APPROVABLE:
         die(f"{args.id}: nothing to approve with that id")
     if doc.status == "approved" and str(doc.version()) == doc.meta.get("approved_version", ""):
         die(f"{args.id} is already approved at version {doc.version()}", 1)
     if not args.by.strip():
         die("--by needs the name of the person who approved")
+    asked = by_id(docs).get(doc.meta.get("change", ""))
+    if asked and asked.status == "proposed":
+        die(f"{args.id} was made for {asked.id}, which the client has not agreed yet. It is approved with the "
+            f"request: bigin approve {asked.id} --by \"<name>\"", 1)
+    errors, warnings = approval_problems(vault, doc, docs)
+    if errors:
+        for e in errors:
+            print(f"ERROR {e}", file=sys.stderr)
+        die(f"{args.id} not approved", 1)
+    write_approval(vault, doc, args.by)
+    for w in warnings:
+        print(f"warn  {w}")
+    print(f"{args.id} approved at version {doc.version()} by {args.by}")
+
+
+def approval_problems(vault, doc, docs):
+    """(errors, warnings) that stand between a file and its approval."""
     features = {d.id for d in docs if d.type == "feature"}
     draft = Doc(doc.path, vault)
     draft.status, draft.meta["approved_version"] = "draft", ""
@@ -1628,22 +1705,24 @@ def cmd_approve(args):
             errors.append(f"built from {src.id}, which is not approved yet")
     for ref, q in (unconfirmed(doc, docs) if final else []):
         errors.append(f"built from {ref}, which has a proposal the client has not confirmed: {q['text'][:70]}")
-    if errors:
-        for e in errors:
-            print(f"ERROR {e}", file=sys.stderr)
-        die(f"{args.id} not approved", 1)
-    text = doc.text
-    for key, value in (("status", "approved"), ("approved_version", str(doc.version())),
-                       ("approved_by", args.by), ("updated", today())):
+    for item in doc.meta.get("built_from", []):
+        asked = by_id(docs).get(item.partition("@")[2])
+        if asked and asked.status == "proposed":
+            (errors if final else warnings).append(f"built from {item}: the client has not agreed {asked.id} yet")
+    return errors, warnings
+
+
+def write_approval(vault, doc, by, text=None, index=True):
+    text = text or doc.text
+    ver = split_front(text)[0].get("version", "")
+    for key, value in (("status", "approved"), ("approved_version", ver), ("approved_by", by), ("updated", today())):
         text = set_front(text, key, value)
-    line = f"- v{doc.version()} ({today()}) — approved by {args.by}"
+    line = f"- v{ver} ({today()}) — approved by {by}"
     if re.search(r"^## Changelog\s*$", text, re.M):
         text = text.rstrip("\n") + "\n" + line + "\n"
     doc.path.write_text(text, encoding="utf-8")
-    write_index(vault, load(vault))
-    for w in warnings:
-        print(f"warn  {w}")
-    print(f"{args.id} approved at version {doc.version()} by {args.by}")
+    if index:
+        write_index(vault, load(vault))
 
 
 def tally(doc, docs):
@@ -1722,6 +1801,9 @@ def cmd_card(args):
     doc = by_id(docs).get(args.id)
     if not doc:
         die(f"{args.id}: nothing with that id")
+    if doc.type == "change":
+        print("\n".join(change_card(vault, docs, doc)))
+        return
     if doc.type != "feature":
         errors, warnings = check_all(docs)[doc.rel]
         print("\n".join(card_lines(doc, docs)))
@@ -1756,7 +1838,7 @@ MIN_HISTORY = 5  # finished use cases with hours needed before the vault's own r
 KEPT = ("cfp", "at", "actual", "by")  # sheet cells the script never recounts: kept on refresh
 SHEET_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,})\b[^|\n]*((?:\|[^|\n]*){9,10})\|[ \t]*$", re.M)  # 9: a sheet from before 2.3.0
 CHANGES = "## Changes to built use cases"
-CHANGE_ROW_RE = re.compile(r"^\|\s*(UC-\d{3,}) from v(\d+)\s*((?:\|[^|\n]*){11}(?:(?:\|[^|\n]*){3})?)\|[ \t]*$", re.M)
+CHANGE_ROW_RE = re.compile(r"^\|\s*(?:(CR-\d{3,}) · )?(UC-\d{3,}) from v(\d*)\s*((?:\|[^|\n]*){11}(?:(?:\|[^|\n]*){3})?)\|[ \t]*$", re.M)
 CHANGE_KEPT = {"added": 1, "changed": 2, "small": 3, "removed": 4, "elsewhere": 5, "at": 8, "complexity": 9,
                "actual": 11, "by": 12, "outcome": 13}
 CHANGE_KEPT_OLD = {"added": 1, "changed": 2, "removed": 3, "at": 5, "complexity": 6, "actual": 8, "by": 9, "outcome": 10}  # 2.8.0
@@ -1809,9 +1891,10 @@ def read_sheet(path):
         kept[m.group(1)] = dict(zip(KEPT, cells[-4:]), complexity=cells[-5] if len(cells) == 10 else "")
     changes = []
     for m in CHANGE_ROW_RE.finditer("" if at == -1 else head[at:]):
-        cells = [c.strip() for c in m.group(3).split("|")[1:]]
+        cells = [c.strip() for c in m.group(4).split("|")[1:]]
         where = CHANGE_KEPT if len(cells) == 14 else CHANGE_KEPT_OLD
-        changes.append({"id": m.group(1), "from": m.group(2), **dict.fromkeys(CHANGE_KEPT, ""), **{k: cells[i] for k, i in where.items()}})
+        changes.append({"id": m.group(2), "from": m.group(3), "request": m.group(1) or "",  # request: the change it proposes; none: written in place
+                        **dict.fromkeys(CHANGE_KEPT, ""), **{k: cells[i] for k, i in where.items()}})
     return kept, changes, text[min(starts) + 1:] if starts else ""
 
 
@@ -1848,7 +1931,7 @@ def log_count(log, doc, size, counted=None):
         log.append(entry)
     entry.update(counted or {})
     was = number(before["cfp"]) if before else None
-    change = next((c for c in size["changes"] if c["id"] == doc.id and c["open"]), None)
+    change = next((c for c in size["changes"] if c["id"] == doc.id and c["open"] and not c.get("request")), None)
     hours = change["hours"] if change else row["hours"]
     since = int(number(before["version"]) or 0) if before else 0
     lines = [f"v{m.group(1)}: {m.group(2).strip()}" for l in doc.section("Changelog").splitlines()
@@ -1978,7 +2061,13 @@ def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
     if log is None:
         log = read_log(vault / ESTIMATES / f"{slug}.md")
     changes = [dict(c) for c in changes or []]
-    rows, factor, changing = [], factors(), {}
+    rows, factor, changing, asked, ids = [], factors(), {}, {}, by_id(docs)
+    for cr in (d for d in docs if d.type == "change" and d.status in OPEN_CHANGE):  # the changes that requests propose
+        for ref, pr in proposed_texts(vault, cr, ids).items():
+            if pr["live"] and pr["live"].type == "use-case" and pr["live"].feature == slug and not pr["missing"]:
+                asked[(ref, cr.id)] = (cr, pr)
+                if not any(c["id"] == ref and c.get("request") == cr.id and not c["outcome"] for c in changes):
+                    changes.append({"id": ref, "from": pr["base_version"], "request": cr.id, **dict.fromkeys(CHANGE_KEPT, "")})
     for d in sorted((d for d in live if d.type == "use-case" and d.feature == slug), key=lambda d: d.id):
         row = size_of(d, docs)
         cells = kept.get(d.id, {})
@@ -1992,14 +2081,17 @@ def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
         row["stale"] = bool(row["cfp"] and not d.same_text(row["at"][1:]))
         row["assess_again"] = bool(level and state != "change" and not d.same_text(assessed_at[1:]))
         rows.append(row)
-        if state == "change":
-            if not any(c["id"] == d.id and not c["outcome"] for c in changes):
-                changes.append({"id": d.id, "from": built, **dict.fromkeys(CHANGE_KEPT, "")})
+        if state == "change" and not any(k[0] == d.id and v[0].status == "approved" for k, v in asked.items()):
+            # an agreed request that is not built yet has its own row: its change is not counted a second time
+            if not any(c["id"] == d.id and not c["outcome"] and not c.get("request") for c in changes):
+                changes.append({"id": d.id, "from": built, "request": "", **dict.fromkeys(CHANGE_KEPT, "")})
             changing[d.id] = d
     per_change, change_source = change_rate(vault)
     fixed = fixed_hours()
     for c in changes:
-        d = None if c["outcome"] else changing.get(c["id"])  # None: the change is closed, built or taken out
+        c.setdefault("request", "")
+        req = None if c["outcome"] else asked.get((c["id"], c["request"]))
+        d = None if c["outcome"] else (req[1]["live"] if req else None if c["request"] else changing.get(c["id"]))  # None: closed
         level, assessed_at = complexity_of(c["complexity"])
         cfp, c["at"] = change_cfp(c), c["at"].split(" ")[0]
         c.update(cfp=cfp, priced=priced_cfp(c), level=level, assessed_at=assessed_at, factor=factor.get(level or "medium", 1), open=bool(d),
@@ -2008,6 +2100,10 @@ def feature_size(vault, docs, slug, kept=None, changes=None, log=None):
                  assess_again=bool(d and level and not d.same_text(assessed_at[1:])),
                  agreed=bool(d and d.status == "approved"),
                  unmarked=bool(d and cfp and not c["small"] and not c["elsewhere"]))  # counted before 2.9.0: priced in full
+        if req:  # counted at a revision of the proposed text, and agreed when the request is
+            mark = f"r{req[1]['revision']}"
+            c.update(status=f"{req[0].status}, {mark}", stale=cfp is not None and c["at"] != mark,
+                     assess_again=bool(level and assessed_at != mark), agreed=req[0].status == "approved")
         c["hours"] = ([round(c["priced"] * c["factor"] * r + f) for r, f in zip(per_change, fixed)]
                       if d and cfp and per_change else None)  # nothing left to price → the fixed part: it is still tested and released
     own = [d for d in live if d.feature == slug or slug in d.meta.get("features", [])]
@@ -2075,7 +2171,7 @@ def size_lines(size):
             at = c["at"] + (" (stale)" if c["stale"] else "")
             level = f"{c['level']} {c['assessed_at']}".strip() + (" (stale)" if c["assess_again"] else "")
             hours = f"{c['hours'][1]} ({c['hours'][0]} to {c['hours'][2]})" if c["hours"] else ""
-            out.append(f"| {c['id']} from v{c['from']} | {c['status']} | {c['added']} | {c['changed']} | {c['small']} "
+            out.append(f"| {c['request'] + ' · ' if c.get('request') else ''}{c['id']} from v{c['from']} | {c['status']} | {c['added']} | {c['changed']} | {c['small']} "
                        f"| {c['removed']} | {c['elsewhere']} | {fmt(c['cfp'])} | {fmt(c['priced'])} | {at} | {level} | {hours} | {c['actual']} | {c['by']} | {c['outcome']} |")
     out += ["", "## Totals", ""]
     for name, g in size["totals"].items():
@@ -2123,7 +2219,8 @@ def size_lines(size):
         unassessed = [c["id"] for c in part if not c["level"]]
         if unassessed:
             line += f". Complexity not assessed, counted as medium: {some(unassessed)}"
-        out.append(line + ("" if name == "agreed" else ". If the client turns a change down, take it out: bigin restore <UC>."))
+        out.append(line + ("" if name == "agreed" else ". If the client turns a change down: bigin change <CR> reject, "
+                                                        "or for a change written in place: bigin restore <UC>."))
     c = size["counts"]
     out.append(f"- **Also in the feature:** {c['rules']} rule(s), {c['entities']} entity(ies) with {c['fields']} "
                f"field(s), {c['screens']} screen(s), {c['stories']} story(ies) with {c['scenarios']} scenario(s)")
@@ -2167,10 +2264,10 @@ def write_sheet(vault, docs, slug, kept_update=None, change_update=None, counted
         doc_id, cells = kept_update
         kept.setdefault(doc_id, dict.fromkeys((*KEPT, "complexity"), "")).update(cells)
     if change_update and change_update[2]:
-        doc_id, built, cells = change_update
-        row = next((c for c in changes if c["id"] == doc_id and not c["outcome"]), None)
+        doc_id, built, cells, request = (*change_update, "")[:4]
+        row = next((c for c in changes if c["id"] == doc_id and not c["outcome"] and c.get("request", "") == request), None)
         if not row:
-            row = {"id": doc_id, "from": built, **dict.fromkeys(CHANGE_KEPT, "")}
+            row = {"id": doc_id, "from": built, "request": request, **dict.fromkeys(CHANGE_KEPT, "")}
             changes.append(row)
         row.update(cells)
     feature = by_id(docs).get(slug)
@@ -2212,14 +2309,22 @@ def cmd_size(args):
         for key in ("cfp", "actual", "added", "changed", "removed", "small", "elsewhere"):
             if key in setting and number(setting[key]) is None:
                 die(f"--{key} takes a number")
+        req = None
+        if args.request:  # the change is the text a request proposes: the use case itself is not touched
+            cr = need_change(docs, args.request, OPEN_CHANGE)
+            pr = proposed_texts(vault, cr, ids).get(target.id)
+            if not pr or pr["missing"]:
+                die(f"{cr.id} proposes no change to {target.id}")
+            req = (cr, pr)
+        mark = f"r{req[1]['revision']}" if req else f"v{target.version()}"
         if "complexity" in setting:
             level = "-".join(setting["complexity"].lower().split())
             if level not in LEVELS:
                 die(f"--complexity takes one of: {', '.join(LEVELS)}")
-            setting["complexity"] = f"{level} v{target.version()}"
+            setting["complexity"] = f"{level} {mark}"
         built, now = target.meta.get("built_version", ""), str(target.version())
-        change = built.isdigit() and not target.same_text(built)  # it runs in production, and this text changes it
-        agreed = target.status == "approved" and target.meta.get("approved_version", "") == now
+        change = bool(req) or (built.isdigit() and not target.same_text(built))  # it runs in production, and this text changes it
+        agreed = (req[0].status == "approved") if req else (target.status == "approved" and target.meta.get("approved_version", "") == now)
         counted = {k: setting.pop(k) for k in ("added", "changed", "removed") if k in setting}
         sheet = vault / ESTIMATES / f"{target.feature}.md"
         earlier = (not target.same_text(read_sheet(sheet)[0].get(target.id, {}).get("at", "").split(" ")[0][1:] or now)
@@ -2240,9 +2345,11 @@ def cmd_size(args):
                 print(f"warn  the count does not add up: {fmt(old)} CFP in production (v{built}) + added − removed = {fmt(new)}, "
                       f"not {setting['cfp']}. Check the agent's table before you use the hours", file=sys.stderr)
         if counted and change:
-            cells["at"] = f"v{now}"
-        if "cfp" in setting or counted:
+            cells["at"] = mark
+        if ("cfp" in setting or counted) and not req:
             keep(vault, target)  # the next count of this use case is compared with this text
+        if "cfp" in setting and req:
+            setting.pop("cfp")  # the size of the whole use case is recorded when the change is in it
         if "cfp" in setting:
             main.update(cfp=setting.pop("cfp"), at=f"v{now}")
         if "actual" in setting and change and not agreed:
@@ -2255,7 +2362,8 @@ def cmd_size(args):
             docs = load(vault)
             note = f". Version {now} is recorded as the one in production"
         with locked(vault):
-            _, path = write_sheet(vault, docs, target.feature, (target.id, main), (target.id, built, cells), counted)
+            _, path = write_sheet(vault, docs, target.feature, None if req else (target.id, main),
+                                  (target.id, req[1]["base_version"] if req else built, cells, req[0].id if req else ""), counted)
         print(f"{target.id} updated in {path.relative_to(vault).as_posix()}{note}")
         return
     if target:
@@ -2292,8 +2400,26 @@ def cmd_built(args):
     docs = load(vault)
     keep_approved(vault, docs)
     target = by_id(docs).get(args.target)
+    if target and target.type == "change":
+        if target.status != "approved":
+            die(f"{target.id} is {target.status}: only a request the client agreed can be live", 1)
+        done = []
+        for item in target.meta.get("changes", []) + target.meta.get("adds", []):
+            d = by_id(docs).get(item.partition("@")[0])
+            if d and d.type == "use-case" and d.status != "removed":
+                keep(vault, d)
+                d.path.write_text(set_front(d.text, "built_version", str(d.version())), encoding="utf-8")
+                done.append(f"{d.id} v{d.version()}")
+        text = set_front(set_front(target.path.read_text(encoding="utf-8"), "status", "built"), "updated", today())
+        target.path.write_text(add_log(text, f"- {today()} — in production"), encoding="utf-8")
+        docs = load(vault)
+        with locked(vault):
+            close_rows(vault, docs, target, lambda c: "built")
+        write_index(vault, docs)
+        print(f"{target.id} is in production: " + (", ".join(done) or "no use case"))
+        return
     if not target or target.type not in ("use-case", "feature"):
-        die(f"{args.target}: no use case with that id, and no feature with that slug")
+        die(f"{args.target}: no use case with that id, no feature with that slug, and no change request")
     if args.version and target.type == "feature":
         die("--version names the version of one use case: give its id")
     ucs = [target] if target.type == "use-case" else sorted(
@@ -2334,7 +2460,8 @@ def cmd_restore(args):
     if not args.why.strip():
         die("--why needs the reason and its source, e.g. --why \"the client turned the change down, INT-020 #2\"")
     now, approved = doc.version(), doc.meta.get("approved_version", "")
-    to = args.to or (approved if approved != str(now) else doc.meta.get("built_version", ""))
+    live = doc.meta.get("built_version", "")
+    to = args.to or (approved if approved not in ("", str(now)) else live)
     if not (to.isdigit() and int(to) < now) or doc.same_text(to):
         die(f"{doc.id} has no change to take out: it holds the text of version {to or now}", 1)
     source = kept_copy(vault, doc.id, to)
@@ -2342,20 +2469,32 @@ def cmd_restore(args):
         die(f"the text of {doc.id} version {to} is not kept ({HISTORY}/{doc.id}@{to}.md). Put it there from git or a "
             "backup and run this again, or take the change out by hand", 1)
     old = Doc(source, vault)
-    if old.status not in ("approved", "done"):
-        die(f"version {to} of {doc.id} was never approved: only approved text is put back", 1)
+    was_approved = old.status in ("approved", "done")
+    if not was_approved and to != live:  # what a person said is live is agreed text too
+        die(f"version {to} of {doc.id} was never approved and is not the one in production: only agreed text is put back", 1)
+    since = [m.group(2) for l in doc.section("Changelog").splitlines()
+             for m in [re.match(r"- v(\d+)\b[^—]*—\s*(.+)$", l)]
+             if m and int(to) < int(m.group(1)) <= now and not m.group(2).startswith(("approved by", "back to"))]
+    others = sorted({x.group(0) for l in since for x in re.finditer(r"\b(?:INT|CR)-\d{3,}\b", l)})
+    if len(others) > 1 and not args.all:
+        die(f"{doc.id} was changed by more than one source since version {to} ({', '.join(others)}): putting version {to} "
+            "back takes all of it out, also what the client agreed. Take the one change out by hand "
+            "(/bigin-ba:draft), or pass --all when all of it is turned down", 1)
     with locked(vault):
         taken = kept_copy(vault, doc.id, now)
         if not (taken.exists() and doc.status in ("approved", "done")):  # nothing is lost: the client may ask again
             taken.write_text(doc.text, encoding="utf-8")
         new = str(now + 1)
-        line = f"- v{new} ({today()}) — back to the text of v{to}, approved by {old.meta.get('approved_by', '?')}: {args.why.strip()}"
+        line = (f"- v{new} ({today()}) — back to the text of v{to}, "
+                + (f"approved by {old.meta.get('approved_by', '?')}" if was_approved else "the one in production")
+                + f": {args.why.strip()}")
         text, log = old.text, re.search(r"^## Changelog[ \t]*$", doc.text, re.M)
         cut_at = re.search(r"^## Changelog[ \t]*$", text, re.M)
         if log and cut_at:  # the history of the file is that of today, not of the day it was approved
             text = text[:cut_at.start()] + doc.text[log.start():]
         text = text.rstrip("\n") + "\n" + line + "\n"
-        for key, value in (("version", new), ("approved_version", new), ("restored", f"v{to} as v{new}"), ("updated", today())):
+        for key, value in (("version", new), ("approved_version", new if was_approved else ""),
+                           ("restored", f"v{to} as v{new}"), ("updated", today())):
             text = set_front(text, key, value)
         if doc.meta.get("built_version"):
             text = set_front(text, "built_version", doc.meta["built_version"])
@@ -2364,7 +2503,7 @@ def cmd_restore(args):
         sheet = vault / ESTIMATES / f"{doc.feature}.md"
         if doc.type == "use-case" and sheet.exists():
             kept, changes, _ = read_sheet(sheet)
-            main, row = {}, next((c for c in changes if c["id"] == doc.id and not c["outcome"]), None)
+            main, row = {}, next((c for c in changes if c["id"] == doc.id and not c["outcome"] and not c.get("request")), None)
             cells = kept.get(doc.id, {})
             if row and number(cells.get("cfp")) and cells.get("at", "").split(" ")[0] == f"v{now}" == row["at"].split(" ")[0]:
                 was = number(cells["cfp"]) - (number(row["added"]) or 0) + (number(row["removed"]) or 0)
@@ -2372,13 +2511,569 @@ def cmd_restore(args):
             write_sheet(vault, docs, doc.feature, (doc.id, main),
                         (doc.id, to, {"outcome": f"taken out v{new}"} if row else {}))
         write_index(vault, docs)
-    print(f"{doc.id} is version {new}: the text of version {to}, approved. The text taken out is kept in "
+    print(f"{doc.id} is version {new}: the text of version {to}, {'approved' if was_approved else 'the one in production'}. The text taken out is kept in "
           f"{taken.relative_to(vault).as_posix()}")
     fresh = by_id(docs)[doc.id]
     built_on = sorted({d.id for d in docs for item in d.meta.get("built_from", [])
                        if item.split("@")[0] == doc.id and not fresh.same_text(item.partition("@")[2])})
     if built_on:
         print(f"Built on a version that is taken out, so stale now: {', '.join(built_on)}")
+
+
+# ---------- change requests ----------
+# A change the client has not agreed yet is not written into an approved or live file. Its text sits
+# beside the file, under the request, and goes in when the client agrees (rules section 3).
+
+BANNER = "> **Proposed by {cr} — not agreed by the client.** The agreed text is `{rel}`."
+BANNER_RE = re.compile(r"\A\s*> \*\*Proposed by CR-\d+[^\n]*\n+")
+LOG_HEAD_RE = re.compile(r"^## Changelog[ \t]*$", re.M)
+
+
+def body_of(text):
+    """The text between the frontmatter and the Changelog: the part a request proposes to change."""
+    body = split_front(text)[1]
+    m = LOG_HEAD_RE.search(body)
+    return BANNER_RE.sub("", body[:m.start()] if m else body).strip("\n")
+
+
+def with_body(text, body):
+    """`text` with its body replaced: its frontmatter and its Changelog stay."""
+    head = text[:len(text) - len(split_front(text)[1])]
+    m = LOG_HEAD_RE.search(text, len(head))
+    return head + "\n" + body.strip("\n") + "\n" + ("\n" + text[m.start():] if m else "")
+
+
+def hunks(base, other):
+    """The edits that turn `base` into `other`, as (from line, to line, new lines). Rows changed side by
+    side are one edit each, so a change to one row is told apart from a change to the row next to it."""
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, base, other, autojunk=False).get_opcodes():
+        if tag == "replace" and i2 - i1 == j2 - j1:
+            out += [(i1 + k, i1 + k + 1, [other[j1 + k]]) for k in range(i2 - i1) if base[i1 + k] != other[j1 + k]]
+        elif tag != "equal":
+            out.append((i1, i2, other[j1:j2]))
+    return out
+
+
+def merge_lines(mine, base, theirs):
+    """mine + (theirs − base), line by line. A use case is a table: one row is one line, so a change to
+    one step never collides with a change to the step next to it. Returns (lines, clashes); a clash is
+    (the agreed lines, mine, theirs) where both sides changed the same line, or both added at one place."""
+    a, b = hunks(base, mine), hunks(base, theirs)
+    out, clashes, at, ia, ib = [], [], 0, 0, 0
+
+    def clash(x, y):
+        if x[0] == x[1] and y[0] == y[1]:
+            return x[0] == y[0]
+        if x[0] == x[1]:
+            return y[0] < x[0] < y[1]
+        if y[0] == y[1]:
+            return x[0] < y[0] < x[1]
+        return max(x[0], y[0]) < min(x[1], y[1])
+
+    def side(group, lo, hi):
+        got, pos = [], lo
+        for s, e, new in group:
+            got += base[pos:s] + new
+            pos = e
+        return got + base[pos:hi]
+
+    while ia < len(a) or ib < len(b):
+        ha, hb = a[ia] if ia < len(a) else None, b[ib] if ib < len(b) else None
+        if ha and hb and ha == hb:  # both made the same change
+            out += base[at:ha[0]] + ha[2]
+            at, ia, ib = ha[1], ia + 1, ib + 1
+        elif ha and hb and clash(ha, hb):
+            lo, hi, ga, gb = min(ha[0], hb[0]), max(ha[1], hb[1]), [ha], [hb]
+            ia, ib, grew = ia + 1, ib + 1, True
+            while grew:
+                grew = False
+                if ia < len(a) and a[ia][0] < hi:
+                    ga.append(a[ia]); hi = max(hi, a[ia][1]); ia += 1; grew = True
+                if ib < len(b) and b[ib][0] < hi:
+                    gb.append(b[ib]); hi = max(hi, b[ib][1]); ib += 1; grew = True
+            m, th = side(ga, lo, hi), side(gb, lo, hi)
+            if m != th:
+                clashes.append((base[lo:hi], m, th))
+            out += base[at:lo] + m
+            at = hi
+        elif hb is None or (ha and (ha[0], ha[1]) <= (hb[0], hb[1])):
+            out += base[at:ha[0]] + ha[2]
+            at, ia = ha[1], ia + 1
+        else:
+            out += base[at:hb[0]] + hb[2]
+            at, ib = hb[1], ib + 1
+    return out + base[at:], clashes
+
+
+SUMMARY_RE = re.compile(r"^## Summary[ \t]*\n(.*?)(?=^## |\Z)", re.M | re.S)
+
+
+def merge_bodies(mine, base, theirs, summary="theirs"):
+    """Merge two edits of one body. The summary is prose that every edit rewrites, so it is not
+    merged by line: when both sides rewrote it, one side's is taken and the caller is told."""
+    cut, notes = {}, []
+    for name, text in (("mine", mine), ("base", base), ("theirs", theirs)):
+        m = SUMMARY_RE.search(text)
+        cut[name] = (text[:m.start(1)] + "@@summary@@\n\n" + text[m.end(1):], m.group(1).strip()) if m else (text, None)
+    lines, clashes = merge_lines(*(cut[k][0].split("\n") for k in ("mine", "base", "theirs")))
+    sm, sb, st = (cut[k][1] for k in ("mine", "base", "theirs"))
+    pick = sm if st == sb or st is None else st if sm == sb or sm is None or sm == st else None
+    if pick is None:
+        pick = st if summary == "theirs" else sm
+        notes.append("both texts rewrote the summary: one was taken, so read it against the steps and write it again")
+    text = "\n".join(lines)
+    if pick is not None:
+        text = text.replace("@@summary@@", pick, 1)
+    return text, clashes, notes
+
+
+def prop_path(vault, cr_id, target_id):
+    return vault / CHANGES_DIR / cr_id / f"{target_id}.md"
+
+
+def base_path(vault, cr_id, target_id):
+    return vault / CHANGES_DIR / cr_id / "base" / f"{target_id}.md"
+
+
+def proposed_texts(vault, cr, ids):
+    """The proposed texts of a request, by the id of the file each one changes."""
+    out = {}
+    for item in cr.meta.get("changes", []):
+        ref, _, ver = item.partition("@")
+        path, base, live = prop_path(vault, cr.id, ref), base_path(vault, cr.id, ref), ids.get(ref)
+        if not (path.is_file() and base.is_file() and live):
+            out[ref] = {"missing": True, "behind": False, "live": live, "path": path, "revision": "", "base_version": ver}
+            continue
+        text, base_text = path.read_text(encoding="utf-8"), base.read_text(encoding="utf-8")
+        meta = split_front(text)[0]
+        out[ref] = {"missing": False, "live": live, "path": path, "text": text, "base_text": base_text,
+                    "meta": meta, "revision": meta.get("revision", "1"), "base_version": ver,
+                    "behind": body_of(live.text) != body_of(base_text),
+                    "same": body_of(text) == body_of(base_text)}
+    return out
+
+
+def change_errors(cr, ids):
+    err = []
+    vault = cr.vault
+    for ref, pr in (proposed_texts(vault, cr, ids).items() if cr.status == "proposed" else []):
+        if not pr["live"]:
+            err.append(f"changes {ref}, which does not exist")
+        elif pr["missing"]:
+            err.append(f"changes {ref}, but {CHANGES_DIR}/{cr.id}/{ref}.md is not there: bigin change {cr.id} open {ref}")
+    for ref in cr.meta.get("adds", []):
+        if ref not in ids:
+            err.append(f"adds {ref}, which does not exist")
+    return err
+
+
+def request_rows(vault, cr_id):
+    """The rows of this request in every estimate sheet: (feature slug, row)."""
+    return [(path.stem, c) for path in sorted((vault / ESTIMATES).glob("*.md"))
+            for c in read_sheet(path)[1] if c.get("request") == cr_id]
+
+
+def change_waits_for(vault, cr, ids, props):
+    rows = {c["id"]: c for _, c in request_rows(vault, cr.id) if not c["outcome"]}
+    ucs = [k for k, pr in props.items() if pr["live"] and pr["live"].type == "use-case"]
+    todo = [k for k in ucs if k not in rows or change_cfp(rows[k]) is None or rows[k]["at"].split(" ")[0] != f"r{props[k]['revision']}"]
+    if any(q for q in blockers(cr, list(ids.values())) if not soft(q)):
+        return "an open question (/bigin-ba:answer)"
+    if any(pr.get("same") for pr in props.values()):
+        return "its text: " + some([k for k, pr in props.items() if pr.get("same")]) + " not written yet (/bigin-ba:draft)"
+    if todo:
+        return f"its estimate: {some(todo)} not counted (/bigin-ba:estimate)"
+    return "the client's answer"
+
+
+def need_change(docs, cr_id, status=("proposed",)):
+    cr = by_id(docs).get(cr_id)
+    if not cr or cr.type != "change":
+        die(f"{cr_id}: no change request with that id")
+    if status and cr.status not in status:
+        die(f"{cr.id} is {cr.status}: this is for a request that is {' or '.join(status)}", 1)
+    return cr
+
+
+def add_log(text, line, dated=False):
+    """Add a Changelog line. An entity page has no versions: its lines start with the date."""
+    return text.rstrip("\n") + "\n" + (f"- {today()} — {line}" if dated else line) + "\n"
+
+
+def open_proposal(vault, cr, live, base_text=None):
+    """Write the proposed text of one file: a copy of the agreed text, for /bigin-ba:draft to change."""
+    path, base = prop_path(vault, cr.id, live.id), base_path(vault, cr.id, live.id)
+    base_text = base_text or live.text
+    base.parent.mkdir(parents=True, exist_ok=True)
+    base.write_text(base_text, encoding="utf-8")
+    front = ["---", "type: proposal", f"change: {cr.id}", f"proposes: {live.id}",
+             f"base_version: {live.version() or ''}", "revision: 1"]
+    front += [f"{k}: [{', '.join(live.meta.get(k, []))}]" for k in ("sources", "rules") if k in live.meta]
+    path.write_text("\n".join(front + [f"updated: {today()}", "---", "",
+                                       BANNER.format(cr=cr.id, rel=live.rel), "", body_of(base_text), ""]), encoding="utf-8")
+    return path
+
+
+def set_changes(cr, target, version):
+    """Record in the request which file it changes and from which version."""
+    items = [x for x in cr.meta.get("changes", []) if x.partition("@")[0] != target]
+    items.append(f"{target}@{version}" if version else target)
+    cr.path.write_text(set_front(cr.path.read_text(encoding="utf-8"), "changes", sorted(items)), encoding="utf-8")
+    cr.meta["changes"] = sorted(items)
+
+
+def may_propose(d):
+    return d.type in ("use-case", "rule", "entity") and d.status not in ("removed",)
+
+
+def change_open(vault, docs, cr, targets):
+    ids = by_id(docs)
+    for ref in targets:
+        d = ids.get(ref)
+        if not d or not may_propose(d):
+            die(f"{ref}: a request proposes a change to a use case, a rule or an entity page that exists")
+        agreed = d.type == "entity" or d.status == "approved" or d.meta.get("built_version")
+        if not agreed:
+            die(f"{ref} is a draft that was never approved and is not live: there is no agreed text to protect. "
+                "Change it in place", 1)
+        if prop_path(vault, cr.id, ref).exists():
+            print(f"{ref}: already open in {prop_path(vault, cr.id, ref).relative_to(vault).as_posix()}")
+            continue
+        if d.type != "entity":
+            keep(vault, d)
+        path = open_proposal(vault, cr, d)
+        set_changes(cr, ref, d.version())
+        print(f"{ref}: write the change in {path.relative_to(vault).as_posix()} — {d.rel} stays as it is")
+    write_index(vault, load(vault))
+
+
+def touch_proposal(pr, **values):
+    text = pr["text"]
+    for k, v in {**values, "updated": today()}.items():
+        text = set_front(text, k, str(v))
+    return text
+
+
+def change_sync(vault, docs, cr):
+    """The live text moved on: bring that change into each proposed text."""
+    ids, bad = by_id(docs), 0
+    for ref, pr in proposed_texts(vault, cr, ids).items():
+        if pr["missing"] or not pr["behind"]:
+            continue
+        live = pr["live"]
+        merged, clashes, notes = merge_bodies(body_of(pr["text"]), body_of(pr["base_text"]), body_of(live.text), "mine")
+        if clashes:
+            bad += 1
+            print(f"{ref}: the live text and the proposal changed the same lines — nothing written for it")
+            print_clashes(clashes, "the proposal", "the live text now")
+            continue
+        text = touch_proposal(pr, base_version=live.version() or "", revision=int(number(pr["revision"]) or 1) + 1)
+        head = text[:len(text) - len(split_front(text)[1])]
+        pr["path"].write_text(head + "\n" + BANNER.format(cr=cr.id, rel=live.rel) + "\n\n" + merged.strip("\n") + "\n", encoding="utf-8")
+        base_path(vault, cr.id, ref).write_text(live.text, encoding="utf-8")
+        set_changes(cr, ref, live.version())
+        print(f"{ref}: the proposal now starts from version {live.version() or 'today'} of the live text" + "".join(f"\n  note: {n}" for n in notes))
+    sys.exit(1 if bad else 0)
+
+
+def print_clashes(clashes, mine, theirs):
+    for was, m, th in clashes:
+        print(f"  agreed:      " + (" / ".join(l.strip()[:150] for l in was) or "(nothing here)"))
+        print(f"  {mine}: " + (" / ".join(l.strip()[:150] for l in m) or "(removed)"))
+        print(f"  {theirs}: " + (" / ".join(l.strip()[:150] for l in th) or "(removed)"))
+
+
+def change_approve(vault, docs, cr, by):
+    """The client agreed: every proposed text goes into its file, or none does."""
+    if cr.status != "proposed":
+        die(f"{cr.id} is {cr.status}: only a request that is proposed can be approved", 1)
+    if not by.strip():
+        die("--by needs the name of the person who approved")
+    ids = by_id(docs)
+    errors, plan, notes = [], [], []
+    for q in blockers(cr, docs):
+        if not soft(q):
+            errors.append(f"open question on the request: {q['text'][:70]}")
+    props = proposed_texts(vault, cr, ids)
+    for ref, pr in sorted(props.items()):
+        if pr["missing"]:
+            errors.append(f"{ref}: its proposed text is not there")
+            continue
+        live = pr["live"]
+        if not pr["behind"]:
+            merged, clashes, extra = body_of(pr["text"]), [], []
+        else:
+            merged, clashes, extra = merge_bodies(body_of(live.text), body_of(pr["base_text"]), body_of(pr["text"]))
+        if clashes:
+            errors.append(f"{ref}: the live text and the request changed the same lines")
+            print(f"{ref}:")
+            print_clashes(clashes, "the live text", f"{cr.id}      ")
+        notes += [f"{ref}: {n}" for n in extra]
+        plan.append((live, pr, merged))
+    added = [ids[x] for x in cr.meta.get("adds", []) if x in ids and ids[x].status == "draft"]
+    for d in added:
+        errs, warns = approval_problems(vault, d, docs)
+        errors += [f"{d.id}: {e}" for e in errs]
+        notes += [f"{d.id}: {w}" for w in warns]
+    if errors:
+        for e in errors:
+            print(f"ERROR {e}", file=sys.stderr)
+        die(f"{cr.id} not approved: nothing was written. Settle these, then run it again "
+            f"(a clash: change the proposed text under {CHANGES_DIR}/{cr.id}/, or bigin change {cr.id} sync)", 1)
+    with locked(vault):
+        for live, pr, merged in plan:
+            text = with_body(live.text, merged)
+            for key in ("sources", "rules"):  # the lists in the frontmatter: what the request added to them
+                more = [x for x in pr["meta"].get(key, []) + (cr.meta.get("sources", []) if key == "sources" else [])
+                        if x not in live.meta.get(key, [])]
+                if more and (key in live.meta or key == "sources") and live.type != "entity":
+                    text = set_front(text, key, [*live.meta.get(key, []), *more])
+            if live.type == "entity":
+                live.path.write_text(set_front(add_log(text, f"{cr.id} agreed by the client: {cr.title}", True), "updated", today()), encoding="utf-8")
+                continue
+            new = live.version() + 1
+            text = set_front(add_log(text, f"- v{new} ({today()}) — {cr.id} agreed by the client: {cr.title}"), "version", str(new))
+            if live.status in ("approved", "done"):  # its approval stands, and now covers the change
+                write_approval(vault, live, by, text, index=False)
+                keep(vault, Doc(live.path, vault))
+            else:
+                live.path.write_text(set_front(text, "updated", today()), encoding="utf-8")
+        for d in added:
+            write_approval(vault, d, by, index=False)
+        text = cr.path.read_text(encoding="utf-8")
+        for key, value in (("status", "approved"), ("approved_by", by), ("updated", today())):
+            text = set_front(text, key, value)
+        cr.path.write_text(add_log(text, f"- {today()} — agreed by the client; approved by {by}"), encoding="utf-8")
+        write_index(vault, load(vault))
+    for n in notes:
+        print(f"note  {n}")
+    print(f"{cr.id} approved by {by}: {len(plan)} file(s) changed" + (f", {len(added)} new file(s) approved" if added else "")
+          + f". Next: stories for the change, and when it is live: bigin built {cr.id}")
+
+
+def set_signals(doc, rows, status):
+    """Set the status of some signal rows of a note."""
+    lines, section = doc.path.read_text(encoding="utf-8").splitlines(keepends=True), ""
+    for i, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line.strip()
+        cells = line.rstrip("\n").split("|")
+        if section == "## Signals" and len(cells) > 7 and cells[1].strip() in rows:
+            cells[6] = f" {status} "
+            lines[i] = "|".join(cells) + "\n"
+    doc.path.write_text(set_front("".join(lines), "updated", today()), encoding="utf-8")
+
+
+def close_rows(vault, docs, cr, outcome):
+    for slug in sorted({slug for slug, c in request_rows(vault, cr.id) if not c["outcome"]}):
+        kept, changes, _ = read_sheet(vault / ESTIMATES / f"{slug}.md")
+        for c in changes:
+            if c.get("request") == cr.id and not c["outcome"]:
+                write_sheet(vault, docs, slug, None, (c["id"], c["from"], {"outcome": outcome(c)}, cr.id))
+
+
+def change_reject(vault, docs, cr, why, status="rejected"):
+    """The client said no: the live files never held the change, so there is nothing to undo."""
+    if not why.strip():
+        die("--why needs the reason and its source, e.g. --why \"the client turned it down, INT-020 #2\"")
+    ids, removed, marked = by_id(docs), [], []
+    with locked(vault):
+        for ref in cr.meta.get("adds", []):
+            d = ids.get(ref)
+            if d and d.status == "draft":
+                text = set_front(set_front(d.text, "status", "removed"), "updated", today())
+                d.path.write_text(add_log(text, f"- v{d.version()} ({today()}) — removed: made for {cr.id}, which was {status}: {why.strip()}"), encoding="utf-8")
+                removed.append(ref)
+        for note_id in cr.meta.get("sources", []):
+            note = ids.get(note_id)
+            rows = {r["n"] for r in (note.signals() if note and note.type == "intake" else [])
+                    if cr.id in r["lands"] and r["status"] in ("drafted", "new", "question")}
+            if rows:
+                set_signals(note, rows, "rejected" if status == "rejected" else "withdrawn")
+                marked.append(f"{note_id} #" + ", #".join(sorted(rows, key=int)))
+        text = cr.path.read_text(encoding="utf-8")
+        for key, value in (("status", status), ("updated", today())):
+            text = set_front(text, key, value)
+        cr.path.write_text(add_log(text, f"- {today()} — {status}: {why.strip()}"), encoding="utf-8")
+        docs = load(vault)
+        close_rows(vault, docs, cr, lambda c: "taken out")
+        write_index(vault, docs)
+    print(f"{cr.id} is {status}. The live files were never changed; the proposed texts stay in {CHANGES_DIR}/{cr.id}/ as a record.")
+    if removed:
+        print("removed: " + ", ".join(removed))
+    if marked:
+        print(f"signals set to {'rejected' if status == 'rejected' else 'withdrawn'}: " + "; ".join(marked))
+    built_on = sorted({d.id for d in docs for item in d.meta.get("built_from", []) if item.endswith("@" + cr.id)})
+    if built_on:
+        print(f"Built from the proposed text, so stale now: {', '.join(built_on)}")
+
+
+def change_adopt(vault, docs, cr, targets):
+    """A change that was written into a live file: move it under the request, and give the file its
+    agreed text back."""
+    ids = by_id(docs)
+    for ref in targets:
+        d = ids.get(ref)
+        if not d or d.type not in ("use-case", "rule"):
+            die(f"{ref}: give the id of a use case or a rule")
+        now = d.version()
+        to = d.meta.get("approved_version", "") if d.meta.get("approved_version", "") not in ("", str(now)) else d.meta.get("built_version", "")
+        if not (to.isdigit() and int(to) < now) or d.same_text(to):
+            print(f"skipped {ref}: it holds no change to an agreed version", file=sys.stderr)
+            continue
+        source = kept_copy(vault, d.id, to)
+        if not source.exists():
+            print(f"skipped {ref}: the text of version {to} is not kept ({HISTORY}/{d.id}@{to}.md)", file=sys.stderr)
+            continue
+        if prop_path(vault, cr.id, ref).exists():
+            print(f"skipped {ref}: {cr.id} already holds a proposed text for it", file=sys.stderr)
+            continue
+        old = Doc(source, vault)
+        with locked(vault):
+            keep(vault, d)
+            new = str(now + 1)
+            text = with_body(d.text, body_of(old.text))  # today's frontmatter and Changelog, the agreed body
+            text = add_log(text, f"- v{new} ({today()}) — back to the text of v{to}: the change since then is not agreed "
+                                 f"yet and is now proposed by {cr.id}")
+            was_approved = old.status in ("approved", "done")
+            for key, value in (("version", new), ("status", "approved" if was_approved else d.status),
+                               ("approved_version", new if was_approved else ""), ("restored", f"v{to} as v{new}"),
+                               ("updated", today())):
+                text = set_front(text, key, value)
+            for key in ("sources", "rules"):
+                if key in old.meta:
+                    text = set_front(text, key, old.meta[key])
+            d.path.write_text(text, encoding="utf-8")
+            live = Doc(d.path, vault)
+            path = open_proposal(vault, cr, live)
+            ptext = path.read_text(encoding="utf-8")
+            head = ptext[:len(ptext) - len(split_front(ptext)[1])]
+            path.write_text(head + "\n" + BANNER.format(cr=cr.id, rel=live.rel) + "\n\n" + body_of(d.text) + "\n", encoding="utf-8")
+            for key in ("sources", "rules"):
+                if key in d.meta:
+                    path.write_text(set_front(path.read_text(encoding="utf-8"), key, d.meta[key]), encoding="utf-8")
+            set_changes(cr, ref, new)
+            sheet = vault / ESTIMATES / f"{d.feature}.md"
+            if d.type == "use-case" and sheet.exists():  # its open row in the sheet is now the row of the request
+                lines = sheet.read_text(encoding="utf-8").split("\n")
+                for i, l in enumerate(lines):
+                    cells = l.split("|")
+                    if re.match(rf"\|\s*{d.id} from v\d+\s*\|", l) and len(cells) >= 17 and not cells[15].strip():
+                        cells[1] = f" {cr.id} · {d.id} from v{new} "
+                        for k in (10, 11):  # counted and assessed at the text that is now revision 1 of the proposal
+                            cells[k] = cells[k].replace(f"v{now}", "r1")
+                        lines[i] = "|".join(cells)
+                sheet.write_text("\n".join(lines), encoding="utf-8")
+                write_sheet(vault, load(vault), d.feature)
+        print(f"{ref}: version {new} holds the text of version {to} again; its change is in "
+              f"{path.relative_to(vault).as_posix()}")
+    write_index(vault, load(vault))
+
+
+def change_card(vault, docs, cr):
+    """What a request changes, row by row: what a person reads before the client is asked."""
+    ids = by_id(docs)
+    props = proposed_texts(vault, cr, ids)
+    out = [f"{cr.id} {cr.title} — change request, {cr.status}",
+           "Sources: " + (", ".join(cr.meta.get("sources", [])) or "none named"), ""]
+    for ref, pr in sorted(props.items()):
+        live = pr["live"]
+        if pr["missing"]:
+            out += [f"{ref}: the proposed text is missing", ""]
+            continue
+        out.append(f"{ref} {live.title} — from version {pr['base_version'] or 'today'}"
+                   + (" — the live text has changed since: bigin change " + cr.id + " sync" if pr["behind"] else ""))
+        base, new = body_of(pr["base_text"]).split("\n"), body_of(pr["text"]).split("\n")
+        shown = 0
+        for s, e, lines in hunks(base, new):
+            for l in base[s:e]:
+                if l.strip():
+                    out.append("  - " + l.strip()[:220]); shown += 1
+            for l in lines:
+                if l.strip():
+                    out.append("  + " + l.strip()[:220]); shown += 1
+        out += ["  nothing written yet" if not shown else "", ""] if not shown else [""]
+    adds = [ids[x] for x in cr.meta.get("adds", []) if x in ids]
+    if adds:
+        out += ["New files"] + [f"  {d.id} {d.title} [{d.type}, {d.status}] {d.rel}" for d in adds] + [""]
+    asks = [q for q in blockers(cr, docs)]
+    if asks:
+        out += [f"Open questions and proposals ({len(asks)})"] + [f"  - [{q['owner'] or 'no owner'}] {q['text']}" for q in asks] + [""]
+    out += estimate_of(vault, docs, cr)
+    return out
+
+
+def estimate_of(vault, docs, cr):
+    """The estimate of one request over every feature it touches."""
+    ids, out = by_id(docs), ["Estimate"]
+    low = likely = high = 0
+    cfp = priced = 0
+    missing = []
+    features = sorted({pr["live"].feature for pr in proposed_texts(vault, cr, ids).values()
+                       if pr["live"] and pr["live"].type == "use-case"} | {ids[x].feature for x in cr.meta.get("adds", []) if x in ids})
+    for slug in filter(None, features):
+        size = feature_size(vault, docs, slug)
+        for c in size["changes"]:
+            if c.get("request") != cr.id or c["outcome"] == "taken out":
+                continue
+            if c["cfp"] is None or c["stale"]:
+                missing.append(c["id"])
+                continue
+            cfp, priced = cfp + c["cfp"], priced + (c["priced"] or 0)
+            h = c["hours"] or (0, 0, 0)
+            low, likely, high = low + h[0], likely + h[1], high + h[2]
+            out.append(f"  {c['id']} change: {fmt(c['cfp'])} CFP, priced as {fmt(c['priced'])}"
+                       + (f", {c['level']}" if c["level"] else "") + (f" — {h[1]} hours ({h[0]} to {h[2]})" if c["hours"] else ""))
+        for r in size["use_cases"]:
+            if r["id"] in cr.meta.get("adds", []):
+                if not r["cfp"] or r["stale"]:
+                    missing.append(r["id"])
+                    continue
+                h = r["hours"] or (0, 0, 0)
+                cfp, priced = cfp + r["cfp"], priced + r["cfp"]
+                low, likely, high = low + h[0], likely + h[1], high + h[2]
+                out.append(f"  {r['id']} new: {fmt(r['cfp'])} CFP" + (f", {r['complexity']}" if r["complexity"] else "")
+                           + (f" — {h[1]} hours ({h[0]} to {h[2]})" if r["hours"] else ""))
+    if len(out) == 1 and not missing:
+        return ["Estimate: nothing counted yet (/bigin-ba:estimate)"]
+    out.append(f"  Total over {len(features)} feature(s): {fmt(cfp)} CFP" + (f", priced as {fmt(round(priced, 2))}" if priced != cfp else "")
+               + (f" — about {likely} hours, from {low} to {high}" if likely else " — no hours: no rate is set"))
+    if missing:
+        out.append(f"  Not counted, or counted before the last edit: {some(sorted(set(missing)))} — the total is not complete")
+    return out
+
+
+def cmd_change(args):
+    vault = need_vault(args)
+    docs = load(vault)
+    if not args.id:
+        asked = sorted((d for d in docs if d.type == "change"), key=lambda d: d.id)
+        for d in asked:
+            props = proposed_texts(vault, d, by_id(docs)) if d.status == "proposed" else {}
+            print(f"{d.id}  {d.status:<9} {d.title}" + (f" — waits for {change_waits_for(vault, d, by_id(docs), props)}" if d.status == "proposed" else ""))
+        if not asked:
+            print("No change request yet.")
+        return
+    action = args.action or "show"
+    if action == "show":
+        cr = need_change(docs, args.id, None)
+        print("\n".join(change_card(vault, docs, cr)))
+    elif action == "open":
+        if not args.targets:
+            die(f"name the files the request changes: bigin change {args.id} open UC-006 BR-012")
+        with locked(vault):
+            change_open(vault, docs, need_change(docs, args.id), args.targets)
+    elif action == "sync":
+        change_sync(vault, docs, need_change(docs, args.id))
+    elif action == "approve":
+        change_approve(vault, docs, need_change(docs, args.id), args.by or "")
+    elif action in ("reject", "withdraw"):
+        change_reject(vault, docs, need_change(docs, args.id), args.why or "", "rejected" if action == "reject" else "withdrawn")
+    elif action == "adopt":
+        if not args.targets:
+            die(f"name the files whose change belongs to the request: bigin change {args.id} adopt UC-006 UC-008")
+        change_adopt(vault, docs, need_change(docs, args.id), args.targets)
 
 
 def cut(body, *names):
@@ -2411,6 +3106,11 @@ def cmd_pack(args):
             left.append(f"{d.id} {d.title} — held by an open question: {hard[0]['text'][:80]}")
         else:
             ucs.append(d)
+    for cr in (d for d in docs if d.type == "change" and d.status == "proposed"):
+        hit = [x.partition("@")[0] for x in cr.meta.get("changes", []) if x.partition("@")[0] in {u.id for u in ucs}]
+        if hit:
+            left.append(f"{cr.id} {cr.title} — a change request on {', '.join(hit)} that the client has not agreed yet: "
+                        "it is not in this pack, do not build it")
     if not ucs:
         die(f"{slug}: no approved use case to hand over" + "".join(f"\n  {x}" for x in left), 1)
     wanted = {r for d in ucs for r in d.meta.get("rules", [])}
@@ -2637,8 +3337,9 @@ def main():
     s.add_argument("--file", action="append", help="int or ref: a source file to copy in, word for word")
     s.add_argument("--kind", dest="ref_kind", help="ref only: client, as-is or authority")
     s.add_argument("--revision", help="ref only: the issuer's own name for this revision, e.g. 'Rev 78'")
-    s.add_argument("--from", dest="source", metavar="INT-###", help="ref only: the note that delivered the document")
+    s.add_argument("--from", dest="source", metavar="INT-###", help="ref, cr: the note that delivered the document, or that asked for the change")
     s.add_argument("--outside", action="store_true", help="ref only: do not copy the file; record where it is and its hash")
+    s.add_argument("--change", metavar="CR-###", help="uc, br: the change request this new file is made for")
     s.set_defaults(fn=cmd_new)
 
     s = sub.add_parser("attach", help="add source files to an intake note, or files or a new revision to a library document")
@@ -2705,6 +3406,7 @@ def main():
     s.add_argument("--elsewhere", help="a change to a built use case: how many of its movements are the same work as one counted already, in another process or use case, or work the code already does")
     s.add_argument("--actual", help="record the hours one use case, or the change to it, really took")
     s.add_argument("--by", help="record who built it, e.g. person, agent, mixed")
+    s.add_argument("--request", metavar="CR-###", help="the change is the one this request proposes for the use case")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_size)
 
@@ -2717,7 +3419,20 @@ def main():
     s.add_argument("id")
     s.add_argument("--why", required=True, help="the reason and its source, e.g. 'the client turned the change down, INT-020 #2'")
     s.add_argument("--to", help="the version to put back (default: the approved one, or the one in production)")
+    s.add_argument("--all", action="store_true", help="take out everything since that version, also when more than one source changed the file")
     s.set_defaults(fn=cmd_restore)
+
+    s = sub.add_parser("change", help="a change request the client has not agreed yet: what it changes, its estimate, "
+                                      "and the client's yes or no")
+    s.add_argument("id", nargs="?", help="CR-###; omit to list every request")
+    s.add_argument("action", nargs="?", choices=["show", "open", "sync", "approve", "reject", "withdraw", "adopt"],
+                   help="open: start the proposed text of files · sync: bring a newer live text into the proposals · "
+                        "approve: the client agreed · reject: the client said no · withdraw: the request was dropped · "
+                        "adopt: move a change written into a live file under the request")
+    s.add_argument("targets", nargs="*", help="open, adopt: the files, e.g. UC-006 BR-012")
+    s.add_argument("--by", help="approve: the person who approved")
+    s.add_argument("--why", help="reject, withdraw: the reason and its source")
+    s.set_defaults(fn=cmd_change)
 
     s = sub.add_parser("trace", help="what an id or feature uses, and what uses it")
     s.add_argument("id")

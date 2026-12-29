@@ -34,6 +34,9 @@ Find in the code where the text in production is built. Then:
 - **The approach** names only what the change touches: the lines that differ, in the files that are there.
 - **Record** with the same command, `bigin size UC-### --complexity <level>`: for a change it
   writes the level in the table `Changes to built use cases`.
+- **A change request.** The text in production is the agreed text, `09-changes/CR-###/base/UC-###.md`,
+  and the change is its proposed text beside it. Score what the request changes, per use case, and
+  record it with `bigin size UC-### --request CR-### --complexity <level>`.
 - **To test again.** List the built use cases and screens that share code or data with the change
   and are not changed themselves. They are in no size: a person prices the regression test.
 - Live data that must be moved or filled in for the change is a row in `Work no use case names`.

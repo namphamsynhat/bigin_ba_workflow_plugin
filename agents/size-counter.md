@@ -13,8 +13,10 @@ grows too big. Then read the use case you were given, the rules it lists, and th
 feature in `01-requirements/entities/`.
 
 - Count what is written, at whatever status the file has. A draft is counted as it stands.
-- **Given a second path under `08-history/`**, that is the text in production, or the text that
-  was counted last time, and the file you measure changes it. Count the change as
+- **Given a second path**, under `08-history/` or under `09-changes/<request>/base/`, that is the
+  text in production, the agreed text a change request starts from, or the text that was counted
+  last time, and the file you measure changes it. For a request the file you measure is its
+  proposed text, `09-changes/<request>/UC-###.md`. Count the change as
   `Counting a change to a built use case` in the procedure says: both texts, by the same steps,
   then row against row. A movement you cannot show to be different is `same`.
 - Do not count what you think is missing. An open question is not sized.

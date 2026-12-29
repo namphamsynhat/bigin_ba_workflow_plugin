@@ -42,6 +42,8 @@ INDEX.md                  generated: what exists and what is waiting — never e
 07-library/REF-###-*.md   one card per reference document: a client template, a manual, a standard
   files/REF-###/v1/       the document itself and its text copy, one folder per revision — never edit
 08-history/UC-###@3.md    generated: the text of each approved version, of each counted version, and of each change taken out — never edit
+09-changes/CR-###-*.md    one record per change request the client has not agreed yet
+  CR-###/UC-006.md        the proposed text of a file the request changes; base/ holds the agreed text it started from — never edit base/
 ```
 
 Work flows one way: **capture → extract → research → draft → approve → design → stories**. Design
@@ -61,10 +63,12 @@ feature the sources call for is created as `proposed` and reported.
 4. **Keep the trace.** Every use case step and rule names its source (`INT-004 #3`). Every design and
    story names what it was built from (`built_from: [UC-003@2]`).
 5. **Only a person approves.** Never set `status: approved`. Never run `bigin approve` unless the person
-   in this conversation has just said to approve that id. `bigin restore` is not an approval: it puts
-   back, word for word, a text a person already approved.
+   in this conversation has just said to approve that id, a change request included. `bigin restore`
+   is not an approval: it puts back, word for word, a text a person already approved.
 6. **Change in place.** Edit the existing file, raise `version` by 1, add a Changelog line with the
-   source. If the file was `approved`, set it back to `draft`.
+   source. If the file was `approved`, set it back to `draft`. **One exception:** a change the
+   client asked for and has not agreed yet is never written into a file that is approved or live.
+   It is written beside the file, under its change request (section 3).
 7. **Never delete, never renumber.** A dropped step keeps its id and reads `Dropped — <reason>`. A
    dropped file gets `status: removed` and the reason in its Changelog.
 8. **New information enters through intake.** Feedback, a correction or an answer from the client is
@@ -85,6 +89,7 @@ feature the sources call for is created as `proposed` and reported.
 | intake note | `raw` → `extracted` · `withdrawn` |
 | feature | `proposed` → `active` → `built` · `dropped` |
 | use case, rule, design | `draft` → `approved` · `removed` |
+| change request | `proposed` → `approved` → `built` · `rejected` · `withdrawn` |
 | epic, story | `draft` → `approved` → `done` · `removed` |
 | entity | `current` |
 | domain page | `current` · `removed` |
@@ -97,21 +102,79 @@ A person moves a feature to `active` or `built`, and a story to `done`. The skil
 - **`built_version`** on a use case is the version that runs in production. A person says so; then
   run `bigin built <UC-### or feature>`. Recording the hours a use case took sets it too. Never set
   it from your own reading of the code or of a ticket.
-- A use case with a newer version than its `built_version` is a **change**: a change request on
-  something that is live. It is drafted in place like any change (rule 6). `/bigin-ba:estimate`
-  sizes only the change, not the whole use case.
+- **Agreed text** is a use case or rule that is `approved` or has a `built_version`, and every
+  entity page. What a person said is live counts as agreed, also when nobody approved the file.
 - `bigin` keeps the text of every approved version in `08-history/`. Nobody edits that folder.
 - **A use case changes before it is built too.** Every count at a new version adds a line to
   `## Estimate history` in the sheet: the count, the gap to the count before, the hours, and what
   changed. `bigin` keeps the text that was counted, so the next count can say which data movements
   the edit added, changed and removed.
-- **The client turns the change down** → the requirement must show what is agreed and live, not the
-  change. The rejection enters through intake like all new information. Then `/bigin-ba:draft` takes
-  the change out with `bigin restore <id> --why "<reason, source>"`: the file gets a new version
-  that holds the approved text again, and that text's approval stands. The file records it as
-  `restored: v3 as v6`. The text taken out is kept in `08-history/` in case the client asks again.
 - A version that was put back is the same text as the version it restores: what was built from
   `UC-003@3` is not stale when `UC-003` is `restored: v3 as v6`.
+
+### A change request the client has not agreed yet
+
+The client asks for a change to something that is agreed. We write it and estimate it, and then
+the client says yes or no. That can take weeks. Until then the requirement must still say what is
+agreed, and other work on the same files must go on.
+
+- **The record** is `09-changes/CR-###-*.md`: the notes that asked (`sources`), the files it
+  changes and the version each proposal started from (`changes: [UC-006@2]`), the files made for
+  it (`adds`), its questions, its estimate and the client's decision.
+- **The proposed text** of each file it changes is `09-changes/CR-012/UC-006.md`: a copy of the
+  agreed text, made by `bigin change CR-012 open UC-006`. The change is written there, by the same
+  rules as any use case (sources, assumptions, never renumber). **The agreed file is not touched.**
+  When you change a proposed text, raise its `revision` by 1.
+- A new use case or rule made for the request is created in its normal folder with
+  `bigin new uc "<Title>" --feature <slug> --change CR-012`. It stays `draft`.
+- A draft that was never approved and is not live has no agreed text: it is changed in place.
+- An answer or a clarification the client **has** agreed is not a change request: in place, rule 6.
+
+**Only the client's own words open a request, and the agent opens it.** Nobody on the team types
+a command for it. `/bigin-ba:extract` does it while it files the signals:
+
+| The signal | Extract does |
+|------------|--------------|
+| **from the client** (an email, a meeting, a ticket): asks for something new or different on agreed text | opens a request, or joins the open request of the same ask |
+| from the client: answers an open question, confirms a proposal, or says both sides agreed | no request: in place |
+| from the client, and not clear on whether it is agreed | opens a request and says so in its report. The agreed text is safe either way |
+| **from our team** (a BA note, our own decision, a review remark, what a team member says in a meeting) | never opens a request. About an ask that has an open request → joins it. Otherwise as before: a question first when it changes agreed text |
+
+Who spoke is in the note: its `source`, its `people`, the `speakers:` line of a meeting, and the
+contacts and `client_emails` in `bigin.md`. A speaker you cannot place on either side is not the
+client: open no request, and name the speaker in your report.
+
+**Who reads which text:**
+
+| Reader | Reads |
+|--------|-------|
+| the build pack, stories, "how does it work" | the agreed file |
+| "what does CR-012 change", the review card | `bigin change CR-012`: the rows it adds, changes and drops |
+| the estimate: the size counter and the solution skill | the agreed text (`09-changes/CR-012/base/UC-006.md`) and the proposed text: the change is the gap |
+| a design to show the client before they decide | the proposed text: `built_from: [UC-006@CR-012]` |
+| the second reader, `bigin near --text` | the proposed text, against the agreed rules and the proposed texts of other open requests |
+
+**The client's answer** enters through intake, as a `decision` signal.
+
+- **Yes** → a person approves it (rule 5): `bigin approve CR-012 --by "<name>"`. Every proposed
+  text goes into its file, row by row, as a new version; an approved file stays approved. The
+  files in `adds` are approved with it. All or nothing: when the agreed file and the request
+  changed the same row, nothing is written, and the command lists the rows. Settle them in the
+  proposed text, then approve again. Later, when a person says it is live: `bigin built CR-012`.
+- **No** → `bigin change CR-012 reject --why "<reason>, INT-110 #1"`. The agreed files never held
+  the change, so nothing is undone. The files in `adds` get `status: removed`, the signals that
+  landed in the request become `rejected`, and the proposed texts stay as a record.
+- **Part of it** → split first: open a second request for the part that waits, and move those
+  proposed texts to it. A request is approved whole.
+- **The agreed file changed while the request waits** → `bigin status` lists the request under
+  `rebase`. `bigin change CR-012 sync` brings the new agreed text into each proposed text. A row
+  both changed is listed, not merged: settle it in the proposed text.
+
+A change that was written into an agreed file, before this rule or by mistake:
+`bigin change CR-012 adopt UC-006` moves it under a request and gives the file its agreed text
+back. To take such a change out with no request: `bigin restore <id> --why "<reason, source>"`. It
+refuses when more than one source changed the file since the agreed version, because putting the
+old text back would take out all of it.
 
 ### One subject, one answer
 
@@ -137,7 +200,8 @@ the wrong thing. Nothing in a file shows this, so it is looked for every time a 
   `bigin status` lists under `compare` every rule added or changed and not read yet, and
   `bigin check` and `bigin approve` warn about it. Never record it before you have read the list.
 
-A design, epic or story is **stale** when a use case in its `built_from` has a newer version.
+A design, epic or story is **stale** when a use case in its `built_from` has a newer version, or
+when the request it was built from (`UC-006@CR-012`) is decided.
 A file is also stale when it names an older version of a library document (`REF-003@1`).
 `bigin status` lists stale files. Refresh them; do not ignore them.
 
@@ -161,6 +225,8 @@ A signal is one claim from a source: one row in the note's `## Signals` table.
   a use case. Feedback on a prototype often holds both kinds: "the button is too small" is `design`;
   "the mechanic must confirm before it is sent" changes what the system does, so it is a
   `requirement` or a `rule`. A remark that holds both is two rows.
+- A row that belongs to a change request names it in `Lands in` from the start: `CR-012`, then
+  `CR-012 · UC-006 S2` once it is written into the proposed text.
 - `drafted` is written into a use case, rule or design: `Lands in` names its id. `recorded` is kept
   as knowledge on a feature page, an entity page or the glossary: `Lands in` names the page.
 - Never use `|` inside a cell. Write `/` instead.
@@ -351,10 +417,18 @@ answer down, or they type on the `A:` line and run `/bigin-ba:process`.
 | `bigin size [feature or UC-###] [--sheet]` | counts steps, flows and rules of every use case, draft or approved; `--sheet` writes `06-estimates/<feature>.md` |
 | `bigin size UC-### [--cfp n] [--complexity level] [--actual hours] [--by who]` | records the measured size, how hard the use case is to build in the code (`low`, `medium`, `high`, `very-high`), or the hours it really took |
 | `bigin size UC-### --added n --changed n --removed n` | for a change to a built use case: the data movements the change adds, changes and removes. `--complexity`, `--actual` and `--by` then record the change, not the whole use case. `--small n` says how many changed movements are small, `--elsewhere n` how many movements are the same work as one counted already, in another process or use case, or work the code already does: both lower the size the hours are taken from, not the count. For a use case not built yet and counted before: what the edit since that count adds, changes and removes, for the estimate history |
-| `bigin built <UC-### or feature> [--version n]` | records which version runs in production, on a person's word. A newer version is then sized as a change |
-| `bigin restore <id> --why "<reason, source>" [--to n]` | takes a change out: puts back the approved text as a new version, keeps the text taken out, and closes the change in the estimate sheet |
+| `bigin size UC-### --request CR-### --added n --changed n --removed n` | the same for the change a request proposes: its own row in the sheet, counted at the revision of the proposed text |
+| `bigin built <UC-###, feature or CR-###> [--version n]` | records which version runs in production, on a person's word. A newer version is then sized as a change. For an approved request: its use cases are live |
+| `bigin new cr "<Title>" --from INT-###` | opens a change request for what the client asked in that note |
+| `bigin new uc or br "<Title>" --feature slug --change CR-###` | a new file made for a request: listed in its `adds`, approved or removed with it |
+| `bigin change [CR-###]` | every request and what it waits for; with an id: the rows it changes per file, its new files, its questions, and its estimate over every feature |
+| `bigin change CR-### open <id> [<id> …]` | starts the proposed text of agreed files: a use case, a rule or an entity page |
+| `bigin change CR-### sync` | brings a newer agreed text into the proposed texts; lists the rows both changed |
+| `bigin change CR-### reject or withdraw --why "<reason, source>"` | the client said no, or the request was dropped: closes it, removes its new files, sets its signals to `rejected` |
+| `bigin change CR-### adopt <id> [<id> …]` | moves a change that was written into an agreed file under the request |
+| `bigin restore <id> --why "<reason, source>" [--to n] [--all]` | takes out a change that was written in place: puts back the agreed text as a new version and keeps the text taken out. Refuses when more than one source changed the file, unless `--all` |
 | `bigin check [id or file]` | checks ids, links, statuses, and each library file against its hash; refreshes `INDEX.md`. It does not read meaning: `ok` never says that two rules agree. For that: `bigin near` |
-| `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does |
+| `bigin approve <id> --by "<name>"` | records a person's approval; refuses while an open question holds the file, and for a story also while a proposal does. For a `CR-###`: the client agreed, and the proposed texts go into their files |
 
 A hook runs the check after every write to the vault. If it reports an error, fix the file at once.
 

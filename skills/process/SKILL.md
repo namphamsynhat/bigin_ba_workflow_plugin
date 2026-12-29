@@ -18,7 +18,9 @@ needs a person is written down as a question and asked once, at the end.
    | Line starts with | Run |
    |------------------|-----|
    | library | `/bigin-ba:library` — a filed document needs its text copy or its outline before anyone can read it |
-   | extract | `/bigin-ba:extract` |
+   | changes | a request of the client, not agreed yet. The line says what it waits for: its text → `/bigin-ba:draft`; its estimate → `/bigin-ba:estimate`; an open question → asked at the end (step 6); the client's answer → nothing now, name it in the report |
+   | rebase | `bigin change CR-### sync` — the agreed file changed while a request waits. A row it lists as changed by both → `/bigin-ba:draft` settles it in the proposed text |
+   | extract | `/bigin-ba:extract` — it also opens a change request for what the client asks to change in agreed text |
    | research | `/bigin-ba:research` — the field's knowledge, before the drafting that uses it |
    | draft | `/bigin-ba:draft` |
    | apply | `/bigin-ba:draft` — a person answered; write the answers into the text |
@@ -48,12 +50,14 @@ A short report, before the questions:
   written, and the questions you merged or moved down to a proposal or an assumption while trimming
 - **From the field:** what differs between what the client stated and a checked domain fact, and
   what a design found that changes a use case
+- **Change requests:** each one opened or joined in this run, what it changes, its estimate when
+  counted, and what it waits for. One the client has agreed: a person runs `/bigin-ba:approve CR-###`
 - **Waiting on people:** questions by owner, proposals to confirm, and features ready to approve
 - **Next:** the one thing the person should do now — answer the questions, or `/bigin-ba:approve <feature>`
 
 ## Rules
 
-- Never approve. Never answer a question for a person.
+- Never approve, a change request included. Never answer a question for a person.
 - If you split the work between forks or agents, they cannot start the `spec-reviewer` agent. Each
   reports `Needs a second reading: <ids>`; run the agent on those ids yourself before the report
   (rules section 8).

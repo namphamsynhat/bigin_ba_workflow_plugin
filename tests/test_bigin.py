@@ -1087,6 +1087,210 @@ class VaultCase(unittest.TestCase):
         self.assertIn("`references.md`", (pack / "README.md").read_text())
 
 
+    # ---------- change requests: the text the client has not agreed sits beside the live file ----------
+
+    def request_vault(self):
+        """UC-001 approved and live with two steps; CR-001 and CR-002 each propose a change to it."""
+        self.new("feature", "Slot Booking")
+        self.note = self.new("int", "Kickoff")
+        self.add_signal(self.note, '| 1 | requirement | Book | SRC-1: "book" | slot-booking | drafted | CR-001 · UC-001 S1 |')
+        self.uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(self.uc, "| S1 | | | |", "| S1 | picks a day | shows slots | INT-001 #1 |\n| S2 | picks a slot | books it | INT-001 #1 |")
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.run_ok("built", "slot-booking")
+        self.agreed = self.uc.read_text()
+        self.cr = self.new("cr", "Pay when booking", "--from", "INT-001")
+        self.new("cr", "Limit per member", "--from", "INT-001")
+        self.run_ok("change", "CR-001", "open", "UC-001")
+        self.run_ok("change", "CR-002", "open", "UC-001")
+        self.p1 = self.vault / "09-changes/CR-001/UC-001.md"
+        self.p2 = self.vault / "09-changes/CR-002/UC-001.md"
+        self.edit(self.p1, "| books it |", "| books it and takes the payment |")
+        self.edit(self.p2, "| shows slots |", "| shows at most three slots |")  # the step next to the one CR-001 changes
+
+    def test_the_agent_opens_a_request_and_the_live_file_is_not_touched(self):
+        self.request_vault()
+        self.assertEqual(self.cr.name, "CR-001-pay-when-booking.md")
+        self.assertIn("sources: [INT-001]", self.cr.read_text())
+        self.assertIn("changes: [UC-001@1]", self.cr.read_text())
+        self.assertEqual(self.uc.read_text(), self.agreed)
+        self.assertIn("not agreed by the client", self.p1.read_text())
+        out = self.run_ok("status")
+        self.assertIn("CR-001 Pay when booking: changes 1 file(s), adds 0 — its estimate: UC-001 not counted", out)
+        self.assertNotIn("ERROR", self.run_ok("check"))
+        self.run_ok("pack", "slot-booking")  # the live use case is still approved, so it is still handed over
+        self.assertIn("CR-001 Pay when booking — a change request on UC-001 that the client has not agreed yet",
+                      (self.vault / "05-handoff/slot-booking/open-items.md").read_text())
+        card = self.run_ok("card", "CR-001")
+        self.assertIn("  - | S2 | picks a slot | books it | INT-001 #1 |", card)
+        self.assertIn("  + | S2 | picks a slot | books it and takes the payment | INT-001 #1 |", card)
+
+    def test_a_draft_that_was_never_agreed_is_changed_in_place(self):
+        self.request_vault()
+        self.new("uc", "Cancel a booking", "--feature", "slot-booking")
+        result = self.run_cmd("change", "CR-001", "open", "UC-002")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no agreed text to protect", result.stderr)
+
+    def test_a_rejected_request_leaves_nothing_to_undo(self):
+        self.request_vault()
+        rule = self.new("br", "Payment is taken at booking", "--feature", "slot-booking", "--change", "CR-001")
+        self.assertIn("adds: [BR-001]", self.cr.read_text())
+        self.assertEqual(self.run_cmd("approve", "BR-001", "--by", "An").returncode, 1)  # it waits for the request
+        self.run_ok("size", "UC-001", "--request", "CR-001", "--added", "1", "--changed", "1", "--removed", "0")
+        self.assertEqual(self.run_cmd("change", "CR-001", "reject").returncode, 2)  # no reason given
+        out = self.run_ok("change", "CR-001", "reject", "--why", "too costly, INT-001 #1")
+        self.assertIn("removed: BR-001", out)
+        self.assertIn("signals set to rejected: INT-001 #1", out)
+        self.assertEqual(self.uc.read_text(), self.agreed)
+        self.assertIn("status: removed", rule.read_text())
+        self.assertIn("status: rejected", self.cr.read_text())
+        self.assertIn("| rejected | CR-001 · UC-001 S1 |", self.note.read_text())
+        self.assertTrue(self.p1.is_file())  # kept, in case the client asks again
+        self.assertIn("| CR-001 · UC-001 from v1 |", (self.vault / "06-estimates/slot-booking.md").read_text())
+        self.assertIn("| taken out |", (self.vault / "06-estimates/slot-booking.md").read_text())
+        self.assertEqual(self.run_cmd("change", "CR-001", "reject", "--why", "again").returncode, 1)
+        self.assertNotIn("ERROR", self.run_ok("check"))
+
+    def test_two_requests_on_one_use_case_are_approved_apart(self):
+        self.request_vault()
+        out = self.run_ok("approve", "CR-002", "--by", "An")
+        self.assertIn("CR-002 approved by An: 1 file(s) changed", out)
+        text = self.uc.read_text()
+        for line in ("version: 2", "status: approved", "approved_version: 2", "shows at most three slots",
+                     "| books it |", "CR-002 agreed by the client: Limit per member"):
+            self.assertIn(line, text)
+        self.assertNotIn("takes the payment", text)
+        self.assertTrue((self.vault / "08-history/UC-001@2.md").is_file())
+        self.assertIn("CR-001: UC-001 changed after the proposal was written", self.run_ok("status"))
+        self.run_ok("approve", "CR-001", "--by", "An")  # the step next to it: no clash
+        text = self.uc.read_text()
+        for line in ("version: 3", "approved_version: 3", "shows at most three slots", "books it and takes the payment"):
+            self.assertIn(line, text)
+        self.run_ok("built", "CR-001")
+        self.assertIn("built_version: 3", self.uc.read_text())
+        self.assertIn("status: built", self.cr.read_text())
+        self.assertNotIn("ERROR", self.run_ok("check"))
+
+    def test_two_requests_that_change_the_same_step_are_not_merged(self):
+        self.request_vault()
+        self.edit(self.p2, "| books it |", "| books it for one hour |")
+        self.run_ok("approve", "CR-001", "--by", "An")
+        before = self.uc.read_text()
+        result = self.run_cmd("approve", "CR-002", "--by", "An")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("UC-001: the live text and the request changed the same lines", result.stderr)
+        self.assertIn("books it for one hour", result.stdout)
+        self.assertEqual(self.uc.read_text(), before)  # all or nothing
+        self.assertIn("status: proposed", (self.vault / "09-changes/CR-002-limit-per-member.md").read_text())
+        self.assertEqual(self.run_cmd("change", "CR-002", "sync").returncode, 1)
+        self.edit(self.p2, "| books it for one hour |", "| books it and takes the payment |")  # a person settled it
+        self.run_ok("change", "CR-002", "sync")
+        self.assertIn("base_version: 2", self.p2.read_text())
+        self.assertIn("revision: 2", self.p2.read_text())
+        self.run_ok("approve", "CR-002", "--by", "An")
+        self.assertIn("shows at most three slots", self.uc.read_text())
+
+    def test_an_agreed_clarification_goes_in_while_a_request_waits(self):
+        self.request_vault()
+        self.edit(self.uc, "- **Goal:**", "- **Goal:** a slot is booked")
+        self.edit(self.uc, "\nversion: 1", "\nversion: 2")
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.run_ok("change", "CR-001", "reject", "--why", "no, INT-001 #1")
+        self.assertIn("- **Goal:** a slot is booked", self.uc.read_text())  # the rejection took nothing with it
+        self.run_ok("approve", "CR-002", "--by", "An")
+        for line in ("- **Goal:** a slot is booked", "shows at most three slots", "version: 3"):
+            self.assertIn(line, self.uc.read_text())
+
+    def test_a_request_is_sized_by_request_and_totalled_over_features(self):
+        self.request_vault()
+        (self.vault / "rate.md").write_text("---\nhours_per_cfp: [2]\ncomplexity_factors: [0.8, 1, 1.5, 2]\n---\n")
+        self.env = {"BIGIN_ESTIMATE": str(self.vault / "rate.md")}
+        self.new("feature", "Members")
+        other = self.new("uc", "Join", "--feature", "members")
+        self.edit(other, "| S1 | | | |", "| S1 | signs up | makes the account | INT-001 #1 |")
+        self.run_ok("approve", "UC-002", "--by", "An")
+        self.run_ok("built", "members")
+        self.run_ok("change", "CR-001", "open", "UC-002")
+        self.edit(self.vault / "09-changes/CR-001/UC-002.md", "| makes the account |", "| makes the account and asks for a card |")
+        self.run_ok("size", "UC-001", "--request", "CR-001", "--added", "2", "--changed", "1", "--removed", "0", "--complexity", "high")
+        self.run_ok("size", "UC-002", "--request", "CR-001", "--added", "1", "--changed", "0", "--removed", "0")
+        self.run_ok("size", "UC-001", "--request", "CR-002", "--added", "0", "--changed", "1", "--removed", "0")
+        text = (self.vault / "06-estimates/slot-booking.md").read_text()
+        self.assertIn("| CR-001 · UC-001 from v1 | proposed, r1 | 2 | 1 |  | 0 |  | 3 | 3 | r1 | high r1 | 9 (9 to 9) |", text)
+        self.assertIn("| CR-002 · UC-001 from v1 | proposed, r1 | 0 | 1 |", text)
+        self.assertIn("| UC-001 Book a slot | approved v1 · built |", text)  # the use case itself is not work to do
+        out = self.run_ok("change", "CR-001")
+        self.assertIn("Total over 2 feature(s): 4 CFP — about 11 hours, from 11 to 11", out)
+        self.edit(self.p1, "revision: 1", "revision: 2")  # the proposed text was edited after the count
+        self.assertTrue(self.size("slot-booking")["changes"][0]["stale"])
+        self.assertIn("its estimate: UC-001 not counted", self.run_ok("status"))
+
+    def test_a_design_names_the_request_it_was_built_from(self):
+        self.request_vault()
+        ux = self.new("ux", "Booking screens", "--feature", "slot-booking")
+        self.edit(ux, "built_from: []", "built_from: [UC-001@CR-001]")
+        self.assertNotIn("ERROR", self.run_ok("check", "UX-001"))
+        self.run_ok("change", "CR-001", "reject", "--why", "no, INT-001 #1")
+        self.assertIn("UX-001 was built from UC-001@CR-001; CR-001 is rejected", self.run_ok("status"))
+
+    def test_a_change_written_in_place_is_moved_under_a_request(self):
+        self.built_vault()
+        self.change()
+        self.run_ok("size", "UC-001", "--added", "1", "--changed", "0", "--removed", "0", "--cfp", "10")
+        self.new("cr", "A note on the booking", "--from", "INT-001")
+        out = self.run_ok("change", "CR-001", "adopt", "UC-001")
+        self.assertIn("UC-001: version 3 holds the text of version 1 again", out)
+        text = self.uc.read_text()
+        for line in ("version: 3", "status: approved", "approved_version: 3", "restored: v1 as v3"):
+            self.assertIn(line, text)
+        self.assertNotIn("adds a note", text)
+        self.assertIn("adds a note", (self.vault / "09-changes/CR-001/UC-001.md").read_text())
+        self.assertIn("| CR-001 · UC-001 from v3 | proposed, r1 | 1 | 0 |", self.sheet.read_text())
+        self.assertNotIn("| UC-001 from v1 |", self.sheet.read_text())
+        self.run_ok("approve", "CR-001", "--by", "An")
+        self.assertIn("adds a note", self.uc.read_text())
+        self.assertNotIn("ERROR", self.run_ok("check"))
+
+    def test_restore_puts_back_what_is_live_when_nothing_was_approved(self):
+        self.new("feature", "Slot Booking")
+        self.new("int", "Kickoff")
+        self.new("int", "Call")
+        uc = self.new("uc", "Book a slot", "--feature", "slot-booking")
+        self.edit(uc, "| S1 | | | |", "| S1 | picks a day | shows slots | INT-001 #1 |")
+        self.run_ok("built", "UC-001", "--version", "1")  # live on a person's word, never approved
+        self.edit(uc, "| INT-001 #1 |", "| INT-001 #1 |\n| S2 | adds a note | saves it | INT-002 #1 |")
+        self.edit(uc, "\nversion: 1", "\nversion: 2")
+        uc.write_text(uc.read_text() + "- v2 (2026-12-01) — a note on the booking (INT-002 #1)\n")
+        out = self.run_ok("restore", "UC-001", "--why", "the client said no, INT-002 #2")
+        self.assertIn("the text of version 1, the one in production", out)
+        text = uc.read_text()
+        for line in ("version: 3", "status: draft", "restored: v1 as v3", "built_version: 1"):
+            self.assertIn(line, text)
+        self.assertNotIn("adds a note", text)
+
+    def test_restore_refuses_to_take_out_the_work_of_two_sources(self):
+        self.built_vault()
+        self.new("int", "Call")
+        self.change()
+        self.uc.write_text(self.uc.read_text() + "- v2 (2026-12-01) — a note (INT-001 #1); the price is shown (INT-002 #3)\n")
+        result = self.run_cmd("restore", "UC-001", "--why", "no, INT-001 #2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed by more than one source since version 1 (INT-001, INT-002)", result.stderr)
+        self.run_ok("restore", "UC-001", "--all", "--why", "no to both, INT-001 #2")
+
+    def test_the_summary_of_two_edits_is_not_merged_by_line(self):
+        self.request_vault()
+        self.edit(self.uc, "## Summary\n", "## Summary\n\nA member books a slot.\n")
+        self.edit(self.uc, "\nversion: 1", "\nversion: 2")
+        self.run_ok("approve", "UC-001", "--by", "An")
+        self.edit(self.p1, "## Summary\n", "## Summary\n\nA member books a slot and pays.\n")
+        out = self.run_ok("approve", "CR-001", "--by", "An")
+        self.assertIn("both texts rewrote the summary", out)
+        self.assertIn("A member books a slot and pays.", self.uc.read_text())
+        self.assertNotIn("A member books a slot.\n", self.uc.read_text())
+
+
 class TemplateCase(unittest.TestCase):
     def test_skills_point_at_real_files(self):
         root = BIGIN.parent.parent

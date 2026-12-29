@@ -393,6 +393,56 @@ broken in the plugin's own terms: no step ever looked outside the feature being 
 - **Not tested end to end.** The command has tests and was run on a copy of that vault. The draft,
   extract and reviewer steps were not run with it.
 
+## A change request the client has not agreed yet (added 2026-12-29, 2.11.0)
+
+Since 2.8.0 a change was written into the use case in place, and `bigin restore` took it out when
+the client said no. Tested on 2026-12-28 on copies of two vaults, that did not hold:
+
+- On the real vault `bigin restore` failed for all 29 use cases of one request: none was ever
+  approved, they are live on a person's word.
+- While the client decides, the use case is `draft`, so the build pack leaves it out.
+- Two requests and an agreed clarification in one file: rejecting one request wiped the other two
+  with no warning, and neither request could be approved without the other.
+- The request was not a thing in the vault: no list of what it touched, no status, no total.
+
+Four ways were run against the same scripted edits (`docs/change-request-design.md`, section 4).
+Keeping the proposed text beside the agreed file was the only one that passed every case without
+merge conflicts on lines that are not requirements. Change-control practice says the same: the
+baseline changes after the decision, and a request that is turned down stays in a log.
+
+- `09-changes/CR-###-*.md` is the record of a request; `09-changes/CR-###/UC-006.md` the proposed
+  text of each agreed file it changes, with the text it started from in `base/`. Agreed text is a
+  file that is approved or live, and every entity page. The agreed file is not touched.
+- **The agent opens the request, from the client's own words only.** Extract does it while it
+  files the signals of an email, a meeting or a ticket. A note of our team never opens one; it
+  joins an open request for the same ask. Not clear whether the client agreed → a request, said in
+  the report. (Decided by Nam, 2026-12-28.)
+- `bigin change` lists requests and what each waits for. `bigin change CR-###` shows the rows it
+  changes per file and one estimate over every feature. `open`, `sync`, `reject`, `withdraw`, `adopt`.
+- `bigin approve CR-### --by` merges every proposed text into its file, row by row, or none. Rows
+  next to each other do not collide; the same row changed by both is listed for a person. The
+  summary is not merged by line: when both rewrote it, the request's is taken and the command says
+  so. An approved file stays approved at its new version; a file that is live but was never
+  approved stays a draft.
+- The estimate sheet keys a change by request and use case (`CR-012 · UC-006 from v2`), counted at
+  the revision of the proposed text. Two requests on one use case are two rows: the 2.9.0 limit
+  "one use case holds one open change" is gone for requests.
+- `bigin restore` now puts back the version in production when nothing was approved, and refuses
+  when more than one source changed the file since then (`--all` overrides).
+- An old vault: run `bigin init` once for the folder. Changes already written in place stay as
+  they are and are still sized; `bigin change CR-### adopt <ids>` moves one under a request, only
+  when a person asks.
+- **Tested:** the CLI has 12 new tests, and the commands were run on copies of the FlightFault
+  and Agoyu vaults. **Not tested: any skill.** Whether extract tells a request from an agreed
+  clarification, and whether draft keeps to the proposed text, has not been run. Run the Agoyu
+  notes through extract before relying on it.
+- **Limits.** A request is approved whole: a partial yes is split by hand (`skills/draft/changes.md`).
+  A meeting with no `speakers:` line opens no request, because nobody is known to be the client.
+  A proposed text is not seen by `bigin near <id>`: the skills use `--text`. Designs and stories
+  have no proposed texts: a design for a request is its own file. The proposed text of an entity
+  page has no version, so "behind" is judged by comparing the text. `revision` is raised by the
+  skill, not by the script: an edit that forgets it leaves the estimate looking current.
+
 ## Left out on purpose
 
 Tell me if any of these is needed; each can come back as one small skill.

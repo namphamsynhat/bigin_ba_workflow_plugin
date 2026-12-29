@@ -50,7 +50,7 @@ Domain research uses web search; without it, facts come from the model's memory 
 | "What did the client say about …?" | `/bigin-ba:ask <question>` |
 | "How would we build this?" Before an estimate or a sprint | `/bigin-ba:solution <feature>` — reads the use cases next to the code: what is reused, what changes, what is new, the approach per use case, how hard each is, the decisions to make first |
 | "How big is this?" Before a quote or a sprint | `/bigin-ba:estimate <feature>` — sizes every use case, draft or approved, runs `solution` to say how hard each one is to build in the code, and gives hours once your own past work gives a rate |
-| A change request on something that is live | say which use cases run in production once (`bigin built <feature>`), then intake and `process` as always; `/bigin-ba:estimate` sizes only the change. The client says no → capture that, and `process` takes the change out again |
+| A change request on something that is agreed or live | say which use cases run in production once (`bigin built <feature>`), then intake and `process` as always. The agent opens the request (`CR-###`) from what the client said, writes the change beside the agreed files, and `/bigin-ba:estimate` sizes only the change, with one total for the request. The client says yes → `/bigin-ba:approve CR-###`. The client says no → capture that, and `process` closes the request: the agreed files never changed |
 | Build an MVP to show the client | `/bigin-ba:handoff <feature>` — a folder your development plugin builds from |
 | "What would the client think of this?" | `/bigin-ba:client-view build Anna`, then `review UC-003 as Anna` |
 | Before a demo or a sign-off call | `/bigin-ba:client-view rehearse UC-003 as Anna` — it plays Anna, you present |
@@ -150,7 +150,15 @@ INDEX.md                  generated: everything that exists, and what is waiting
   Each time one is counted at a new version, the sheet gets a line under `Estimate history`: the
   count before and now, the data movements added, changed and removed, the hours, and the Changelog
   lines that caused it. `bigin size UC-003` shows the history of one use case.
-- **A change the client turns down leaves no trace in the requirement.** `bigin` keeps the text of
+- **A change the client has not agreed is kept apart.** What the client asks to change in a use
+  case or rule that is approved or live becomes a change request, `09-changes/CR-012-*.md`. The
+  agent opens it while it extracts the email, the meeting or the ticket: only the client's own
+  words open one, never a note of our team. The change is written into a proposed text beside each
+  file, so the requirement, the build pack and the stories still show what is agreed. One request
+  may touch many use cases in many features: `bigin change CR-012` shows each row it changes and
+  one estimate for all of it. A yes merges it in, row by row, and two requests on one use case
+  are decided apart. A no closes it, and nothing has to be undone.
+- **A change written in place and turned down leaves no trace either.** `bigin` keeps the text of
   every approved version in `08-history/`. `bigin restore` puts it back as a new version, with its
   approval, and keeps the text that was taken out in case the client asks again.
 - **Two rules that disagree.** A rule in one feature may say something else than a rule in another.

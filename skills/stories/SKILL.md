@@ -17,6 +17,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` first.
    under `confirm`, and `bigin check` refuses a story built from it. Name it in your report with
    the proposals it waits for (`bigin questions --kind confirm`).
    No approved design → write the stories without screens, and say so in your report.
+   Never write a story from the proposed text of a change request. Once a person approved the
+   request, its use cases have a new version: their stories are stale, and the change is written
+   as a delta story (see Rules). Name the request in the story's `## Summary`.
 2. **Epic.** One epic per feature: `bigin new ep "<Outcome>" --feature <slug>`, or the existing one.
 3. **Slice** each use case:
    - The main flow first (P1). Then each alternative flow or group of rules (P2, P3).

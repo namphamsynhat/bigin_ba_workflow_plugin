@@ -12,6 +12,15 @@ person, not the whole file. Read `${CLAUDE_PLUGIN_ROOT}/reference/rules.md` firs
 
 A feature slug in `$ARGUMENTS` means one session for the whole feature: every draft file in it.
 
+A `CR-###` in `$ARGUMENTS` is a change request the client agreed. Show `bigin change CR-###` as
+it is: the rows it adds, changes and drops in each file, its new files, its questions and its
+estimate. Collect the answers as step 2 says. Check that `## Decision` on the record names the
+client's yes and its source; if it is empty, say so and ask the person where the yes is on record
+(`/bigin-ba:intake` captures it). On **Approve**: `bigin approve CR-### --by "<their name>"`. It
+writes every proposed text into its file, or none: when it lists rows that the file and the
+request both changed, nothing was written - `/bigin-ba:draft` settles them, then approve again.
+Then say what is next: stories for the change, and `bigin built CR-###` once it is live.
+
 ## 1. Show where things stand
 
 Run `bigin card <feature slug>` (for a single id: `bigin card <id>`). Show its output as it is. It

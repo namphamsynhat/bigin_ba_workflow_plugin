@@ -16,13 +16,16 @@ Answer from the vault only, and show where each statement comes from.
    - "Does anything else say something about X / does this contradict another rule" →
      `bigin near <BR-### or UC-###>`, or `bigin near --text "<the sentence>"`: it looks in every feature
    - "What is open / what are we waiting for" → `bigin questions` and `bigin status`
+   - "What did the client ask to change / what does CR-012 change / what will it cost" →
+     `bigin change`, then `bigin change CR-012`
    - "What does the manual / the template say" → the card in `07-library/`: its outline, then
      the text copy of that part. Cite it as `(REF-002@1 §4.2)`
    - "Why" → the Changelog and the answered questions of the file, then the quote in the intake note
 2. **Read the sources**, not only the summaries. For what someone said, read the `## Raw` block.
 3. **Answer** in plain words, shortest useful form first. After each statement give its source:
    `(UC-003 S2)`, `(INT-004 #3)`, or a short quote with `(INT-004 SRC-1)`.
-4. **Say how firm it is:** approved, draft, an open question, or stale.
+4. **Say how firm it is:** approved, draft, an open question, or stale. What a change request
+   proposes is not agreed: say "proposed by CR-012, not agreed by the client", never as how it works.
 
 ## Rules
 
