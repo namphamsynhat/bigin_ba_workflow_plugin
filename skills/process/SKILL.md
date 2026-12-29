@@ -18,7 +18,7 @@ needs a person is written down as a question and asked once, at the end.
    | Line starts with | Run |
    |------------------|-----|
    | library | `/bigin-ba:library` — a filed document needs its text copy or its outline before anyone can read it |
-   | changes | a request of the client, not agreed yet. The line says what it waits for: its text → `/bigin-ba:draft`; its estimate → `/bigin-ba:estimate`; an open question → asked at the end (step 6); the client's answer → nothing now, name it in the report |
+   | changes | a request of the client, not agreed yet. The line says what it waits for: its text → `/bigin-ba:draft`; its estimate → `/bigin-ba:estimate`; an open question → asked at the end (step 6); the client's answer → nothing now, name it in the report; the client answered → a no: `/bigin-ba:draft` closes the request (`bigin change CR-### reject`); a yes: nothing, a person runs `/bigin-ba:approve CR-###` |
    | rebase | `bigin change CR-### sync` — the agreed file changed while a request waits. A row it lists as changed by both → `/bigin-ba:draft` settles it in the proposed text |
    | extract | `/bigin-ba:extract` — it also opens a change request for what the client asks to change in agreed text |
    | research | `/bigin-ba:research` — the field's knowledge, before the drafting that uses it |

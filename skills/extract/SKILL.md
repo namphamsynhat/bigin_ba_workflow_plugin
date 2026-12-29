@@ -51,7 +51,9 @@ so you file a row under the right feature and see when a source goes against the
    a request all the same. **A row our team said never opens a request**: it joins an open one for
    the same ask, or is handled as before. Unrelated asks in one note are separate requests.
    A `decision` row of the client that says yes or no to an open request: write it under the
-   record's `## Decision` with its source. Never approve it yourself.
+   record's `## Decision` with its source, and set the row `recorded`, `Lands in` the request.
+   A no → close the request now: `bigin change CR-### reject --why "<their words>, INT-### #n"`.
+   A yes → never approve it yourself: a person runs `/bigin-ba:approve CR-###`.
 4. **Write the rows** into the note's `## Signals` table. Keep existing row numbers; add new rows below.
    Then run `bigin check INT-###`. It warns when a quote is not in the source word for word: fix the
    quote from the source, or remove the row.

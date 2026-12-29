@@ -1226,6 +1226,29 @@ class VaultCase(unittest.TestCase):
         self.assertTrue(self.size("slot-booking")["changes"][0]["stale"])
         self.assertIn("its estimate: UC-001 not counted", self.run_ok("status"))
 
+    def test_a_question_on_a_request_does_not_hold_the_agreed_file(self):
+        self.request_vault()
+        self.edit(self.cr, "## Open questions\n", "## Open questions\n\n- [ ] Q: Pay by card only? (owner: client) (ref: UC-001)\n  A:\n")
+        self.assertNotIn("a question in CR-001 is about it", self.run_ok("check"))
+        self.assertIn("UC-001", self.run_ok("status").split("stories —")[1])  # its stories do not wait for the request
+        self.assertIn("CR-001 Pay when booking: changes 1 file(s), adds 0 — an open question", self.run_ok("status"))
+        self.assertEqual(self.run_cmd("approve", "CR-001", "--by", "An").returncode, 1)  # the request itself is held
+
+    def test_a_question_asked_after_approval_holds_the_stories(self):
+        self.request_vault()
+        self.assertIn("UC-001", self.run_ok("status").split("stories —")[1])
+        self.edit(self.note, "## Open questions\n", "## Open questions\n\n- [ ] Q: Should it also show the price? (owner: team) (ref: UC-001)\n  A:\n")
+        self.assertNotIn("stories —", self.run_ok("status"))
+
+    def test_a_request_the_client_answered_waits_for_a_person(self):
+        self.request_vault()
+        self.run_ok("size", "UC-001", "--request", "CR-001", "--added", "1", "--changed", "0", "--removed", "0")
+        self.assertIn("waits for the client's answer", self.run_ok("change"))
+        self.edit(self.cr, "## Decision\n", "## Decision\n\nYes: \"go ahead\" (INT-001 #1)\n")
+        self.assertIn("waits for action on the client's answer — a yes: a person approves (/bigin-ba:approve CR-001)", self.run_ok("change"))
+        self.run_ok("change", "CR-001", "reject", "--why", "changed their mind, INT-001 #1")
+        self.assertIn("UC-001 change: 1 CFP, priced as 1 — taken out", self.run_ok("change", "CR-001"))
+
     def test_a_design_names_the_request_it_was_built_from(self):
         self.request_vault()
         ux = self.new("ux", "Booking screens", "--feature", "slot-booking")
@@ -1292,6 +1315,16 @@ class VaultCase(unittest.TestCase):
 
 
 class TemplateCase(unittest.TestCase):
+    def test_the_code_is_layered_with_no_circle(self):
+        lib = BIGIN.parent.parent / "lib" / "biginlib"
+        layers = re.findall(r'^    "(\w+)",', (lib / "__init__.py").read_text(), re.M)
+        self.assertEqual(sorted(layers), sorted(p.stem for p in lib.glob("*.py") if p.stem != "__init__"))
+        for i, name in enumerate(layers):
+            text = (lib / f"{name}.py").read_text()
+            self.assertTrue(text.startswith('"""'), f"{name}.py says what it is for in its first line")
+            for used in re.findall(r"^from \.(\w+) import", text, re.M):
+                self.assertLess(layers.index(used), i, f"{name}.py imports from {used}.py, which is above it")
+
     def test_skills_point_at_real_files(self):
         root = BIGIN.parent.parent
         for skill in root.glob("skills/*/SKILL.md"):

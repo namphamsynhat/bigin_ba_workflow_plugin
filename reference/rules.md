@@ -129,6 +129,10 @@ agreed, and other work on the same files must go on.
   `bigin new uc "<Title>" --feature <slug> --change CR-012`. It stays `draft`.
 - A draft that was never approved and is not live has no agreed text: it is changed in place.
 - An answer or a clarification the client **has** agreed is not a change request: in place, rule 6.
+  This holds also for a file that an open request proposes to change. Write what is agreed into
+  the agreed file, then `bigin change CR-012 sync` brings it into the proposed text. Never write
+  an agreed answer only into a proposed text: if the client turns the request down, it is lost.
+  A "yes" to a proposal changes no text, so it changes neither file.
 
 **Only the client's own words open a request, and the agent opens it.** Nobody on the team types
 a command for it. `/bigin-ba:extract` does it while it files the signals:
@@ -161,7 +165,8 @@ client: open no request, and name the speaker in your report.
   files in `adds` are approved with it. All or nothing: when the agreed file and the request
   changed the same row, nothing is written, and the command lists the rows. Settle them in the
   proposed text, then approve again. Later, when a person says it is live: `bigin built CR-012`.
-- **No** → `bigin change CR-012 reject --why "<reason>, INT-110 #1"`. The agreed files never held
+- **No** → the skill that reads the answer closes the request itself, without waiting for a
+  person: `bigin change CR-012 reject --why "<reason>, INT-110 #1"`. The agreed files never held
   the change, so nothing is undone. The files in `adds` get `status: removed`, the signals that
   landed in the request become `rejected`, and the proposed texts stay as a record.
 - **Part of it** → split first: open a second request for the part that waits, and move those

@@ -8,7 +8,7 @@ version 1 stays on `main`, on the `v1` branch and in the `v1.14.0` release.
 | Version 1 | Version 2 |
 |-----------|-----------|
 | 17 skills, 9 agents, 14 role cards, 19 convention files, 16 stage guides | 16 skills, 5 agents, 1 rulebook (`reference/rules.md`) |
-| A 20,000-line Python engine: change sets, ledger, worklists, migrations | One 1,300-line script (`bin/bigin`): ids, file copies, checks, status, approval |
+| A 20,000-line Python engine: change sets, ledger, worklists, migrations | One small helper (`bin/bigin`, 1,300 lines at first; since 2.11.1 a package of 15 modules in `lib/biginlib/`): ids, file copies, checks, status, approval |
 | Rulebook copied into every project (`_bigin/`), with an upgrade skill | Rules stay in the plugin. A plugin update needs no project upgrade |
 | Signals kept twice (note table and feature Signal Log) | Signals kept once, on the intake note |
 | Hub tables kept in sync by the engine | One generated `INDEX.md` |
@@ -442,6 +442,71 @@ baseline changes after the decision, and a request that is turned down stays in 
   have no proposed texts: a design for a request is its own file. The proposed text of an entity
   page has no version, so "behind" is judged by comparing the text. `revision` is raised by the
   skill, not by the script: an edit that forgets it leaves the estimate looking current.
+
+## Change requests, run through the skills (2026-12-29, 2.11.1)
+
+2.11.0 said "not tested: any skill". Now it is. Each skill ran in its own headless Claude Code
+session with only this plugin loaded, on a copy of the FlightFault vault with five use cases
+approved and live. A script then checked the vault against what the scenario expects.
+
+The scenario: an email of the client with two unrelated asks ("quote before you start"), a review
+note of our own BA that touches two live use cases, and an email of the client that confirms an
+open proposal. Later a fourth email: no to the first ask, yes to the second.
+
+| Round | Checks | What it showed |
+|-------|--------|----------------|
+| 1, asked | 35 of 36 (the one was the checker's own mistake) | Extract opened two requests, one per ask, from the client's email only. The BA note became two team questions, no request. The confirmation was applied, no request. The agreed files held nothing of either request. Both were drafted, read a second time and estimated |
+| 1, answered | 33 of 35 | The no closed the first request; the yes was written on the record and not approved. Then `bigin approve CR-002` and `bigin built CR-002` by hand: merged, approved, live, design listed under `refresh` |
+| 2, asked, after the fixes | 35 of 37 (two: see the third point below) | The same, and the confirmation now went into the agreed files |
+| 2, answered | 34 of 35 after one more fix (the one is the checker expecting a total on a closed request) | The no was closed by the agent |
+
+What the runs changed:
+
+1. **An agreed answer was written only into a proposed text**, and went with the request when the
+   client said no. Rules section 3 and `skills/draft/changes.md` now say: what is agreed goes into
+   the agreed file, in place, then `bigin change CR-### sync`.
+2. **A question on a request held the stories of the agreed use case.** A question on a change
+   record now holds only the request (`blockers`, the status line, `bigin check`).
+3. **My first fix of point 1 was wrong**: it made a confirmed proposal rewrite the step, which sets
+   an approved use case back to draft. A "yes" to a proposal changes no text, in either file.
+4. **A clear no was left for a person in round 2**, because the new status line said "a person's
+   decision". The skill that reads the answer now closes the request itself; only a yes waits.
+5. **A request with the client's answer on record still showed "waits for the client's answer."**
+   It now says what to do with the answer.
+6. **A closed request showed "nothing counted yet."** It now shows what was counted, as taken out.
+7. **Not about change requests, found on the way:** `bigin status` listed a use case under
+   `stories` while a question asked after its approval held it. Fixed.
+
+Still open, seen in the runs and not fixed:
+
+- **The two rounds gave different sizes for the same ask**: 15 CFP and 26 hours, then 10 CFP and
+  15 hours, for the photo request. Draft wrote more flows in round 1 (stores may send a poor
+  photo back). The estimate follows the text, so how much draft adds on top of the client's words
+  moves the quote. Read the proposals on the record before you send a number.
+- **The vault does not know which number the client saw.** Both runs reported it. The record has
+  a line for "sent to the client <date>", which a person must give.
+- **Cost and time:** a full round was about 22 US dollars and 25 minutes for four short notes.
+  Process is most of it.
+- One scenario, one vault, two rounds: this shows the path works, not how often extract gets the
+  line between a request and an agreed clarification right on harder notes.
+- The scenario files and the checker are not in the repository: they hold the client's names.
+
+## The helper is a package now (2026-12-29, 2.11.1)
+
+`bin/bigin` had grown from 1,300 to 3,460 lines in one file. It is now a short entry script, and the
+code is in `lib/biginlib/`: 15 modules, one per topic, the longest under 500 lines.
+
+- The split was mechanical: every function moved as written, by a script, and the 79 tests passed
+  before and after. No behaviour changed. After it, three things were rewritten by hand, each with
+  the tests passing: one function writes a proposed text, `adopt` is three named steps, and
+  `bigin size` is a function that records and one that shows.
+- The modules are layers. `lib/biginlib/__init__.py` lists them in reading order, and each imports
+  only from those before it. A test fails when a module imports from one above it, or has no first
+  line that says what it is for.
+- Imports are explicit (`from .vault import Doc, load`), so a reader sees where a name comes from.
+- Still long, and left as they are: `check_doc`, `waiting`, `cmd_pack`, `size_lines` and `main`
+  are each over 100 lines. They are lists of independent checks or lines, read top to bottom.
+- The hook and the `PATH` entry still call `bin/bigin`. Nothing changes for a vault.
 
 ## Left out on purpose
 

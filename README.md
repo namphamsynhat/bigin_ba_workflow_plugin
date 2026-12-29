@@ -181,7 +181,8 @@ INDEX.md                  generated: everything that exists, and what is waiting
 | `reference/rules.md` | the one rulebook every skill and agent reads |
 | `reference/estimate.md` | the team's hours per size point and its complexity factors, set once for every project |
 | `templates/` | one template per file type |
-| `bin/bigin` | a small Python helper: ids, file copies, checks, status, approval. No AI. `bigin --help` |
+| `bin/bigin` | the helper command: ids, file copies, checks, status, approval, estimates, change requests. No AI. `bigin --help` |
+| `lib/biginlib/` | the code of the helper, one module per topic. `__init__.py` lists them in reading order; start at `cli.py` |
 | `hooks/hooks.json` | after each write to a vault: check the file, refresh `INDEX.md` |
 | `tests/` | `python3 -m unittest discover tests` |
 

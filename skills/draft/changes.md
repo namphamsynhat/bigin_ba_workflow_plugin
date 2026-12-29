@@ -19,6 +19,11 @@ signals to `CR-###`.
 4. A new use case or rule the request needs:
    `bigin new uc "<Verb phrase>" --feature <slug> --change CR-012`. It is an ordinary draft file.
    A draft file that was never approved and is not live is changed in place, request or not.
+   **Only the request goes into the proposed text.** An answer the client gave or a correction
+   they agreed belongs in the agreed file, in place, also when a request has that file open: write
+   it there (step 2 or 5 of the skill), then run `bigin change CR-012 sync`. A "yes" to a proposal
+   changes no text (step 2 of the skill): mark it `(applied)` and leave the step as it is, in the
+   agreed file and in the proposed text. Do not set an approved file back to draft for it.
 5. A question about the request goes on the record, `09-changes/CR-012-*.md`, with
    `(ref: UC-006, UC-008)`. It holds the request, not the agreed files.
 6. Fill the record: `What the client asked`, and one row per file under `What it changes`.
@@ -40,11 +45,16 @@ the two cannot both hold, it is a question on the record (`owner: client`).
 
 It arrives as a `decision` signal, through intake.
 
-- **Yes.** Write it under `## Decision` on the record, with its source. Do not approve: a person
-  runs `/bigin-ba:approve CR-012`. Say so in your report.
-- **No.** `bigin change CR-012 reject --why "<what they said>, INT-### #n"`. The agreed files never
-  held the change. The command removes the request's new files and sets its signals to `rejected`.
-  Then `bigin status`: a design built from the proposed text is listed under `refresh`.
+- **Yes.** Write it under `## Decision` on the record, with its source, and next to it what the
+  client agreed to: the hours and the revision that stand under `## Estimate` that day. If the
+  record does not say the estimate was sent, say in your report that the vault cannot show which
+  number the client saw. Do not approve: a person runs `/bigin-ba:approve CR-012`.
+- **No.** Write it under `## Decision` with its source, then close the request yourself:
+  `bigin change CR-012 reject --why "<what they said>, INT-### #n"`. This is not an approval, so
+  it needs no person: the agreed files never held the change. The command removes the request's
+  new files and sets its signals to `rejected`. Close the record's open questions with the
+  refusal as their answer. Then `bigin status`: a design built from the proposed text is listed
+  under `refresh`. "Not now" is a no: if the client asks again later, that is a new request.
 - **Yes to a part.** Open a second request for the part that waits (`bigin new cr … --from` the
   same note), move those proposed texts and `base/` copies to its folder, and correct `changes` in
   both records. Then the first can be approved whole.

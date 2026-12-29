@@ -68,7 +68,7 @@ stands, and the report says what may still change.
      what the change is priced as, its hours, and where the rate for changes comes from. When it is
      the rate of new work, say that the number is likely too low
    - for each request, its total over every feature: `bigin change CR-012`, also written under
-     `## Estimate` on its record with the date
+     `## Estimate` on its record with the date, and "sent to the client <date>" once a person says so
    - when the assessment recommends a design that changes fewer live use cases than the one
      written: both, first, and the hours named "as written", not as the estimate
    - for each change, the built use cases to test again, from the technical assessment: they are in
